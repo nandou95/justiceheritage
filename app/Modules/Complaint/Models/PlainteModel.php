@@ -2,6 +2,7 @@
 
 namespace Modules\Complaint\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class PlainteModel extends Model
@@ -24,16 +25,17 @@ class PlainteModel extends Model
         'etape_plainte_id',
         'est_cree_par_plaigant',
         'is_recours',
+        'type_plainte_id',
     ];
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listForBackoffice(array $filters = []): array
+    public function listForBackoffice(array $filters = [], ?ListPager $pager = null): array
     {
-        $sql = <<<'SQL'
-            SELECT
+        $pager ??= ListPager::fromRequest();
+        $select = <<<'SQL'
                 p.plainte_id,
                 p.numero_dossier,
                 p.objet,
@@ -49,14 +51,10 @@ class PlainteModel extends Model
                 nj.desc_niveau_juridiction,
                 etape.description_etape_plainte,
                 stpl.description_statut_plainte,
-                (
-                    SELECT COUNT(*) FROM plaignant.plainte_role_personne prp
-                    WHERE prp.plainte_id = p.plainte_id
-                ) AS people_count,
-                (
-                    SELECT COUNT(*) FROM plainte.plainte_parcelle pp
-                    WHERE pp.plainte_id = p.plainte_id
-                ) AS parcels_count
+                (SELECT COUNT(*)::int FROM plainte.plainte_role_personne prp WHERE prp.plainte_id = p.plainte_id) AS people_count,
+                (SELECT COUNT(*)::int FROM plainte.plainte_parcelle parc WHERE parc.plainte_id = p.plainte_id) AS parcels_count
+        SQL;
+        $from = <<<'SQL'
             FROM plainte.plainte AS p
             LEFT JOIN juridiction.juridiction AS j ON j.juridiction_id = p.juridiction_id
             LEFT JOIN juridiction.niveau_juridiction AS nj ON nj.niveau_juridiction_id = p.niveau_juridiction_id
@@ -67,33 +65,46 @@ class PlainteModel extends Model
 
         $params = [];
         if (! empty($filters['province_id'])) {
-            $sql .= ' AND j.province_id = ?';
+            $from .= ' AND j.province_id = ?';
             $params[] = (int) $filters['province_id'];
         }
         if (! empty($filters['commune_id'])) {
-            $sql .= ' AND j.commune_id = ?';
+            $from .= ' AND j.commune_id = ?';
             $params[] = (int) $filters['commune_id'];
         }
         if (! empty($filters['niveau_juridiction_id'])) {
-            $sql .= ' AND p.niveau_juridiction_id = ?';
+            $from .= ' AND p.niveau_juridiction_id = ?';
             $params[] = (int) $filters['niveau_juridiction_id'];
         }
         if (! empty($filters['juridiction_id'])) {
-            $sql .= ' AND p.juridiction_id = ?';
+            $from .= ' AND p.juridiction_id = ?';
             $params[] = (int) $filters['juridiction_id'];
         }
         if (! empty($filters['statut_plainte_id'])) {
-            $sql .= ' AND p.statut_plainte_id = ?';
+            $from .= ' AND p.statut_plainte_id = ?';
             $params[] = (int) $filters['statut_plainte_id'];
         }
         if (! empty($filters['date_depot'])) {
-            $sql .= ' AND p.date_depot::date = ?::date';
+            $from .= ' AND p.date_depot::date = ?::date';
             $params[] = $filters['date_depot'];
         }
+        $link = $this->personneLinkClause(isset($filters['personne_id']) ? (int) $filters['personne_id'] : null);
+        $from .= $link['sql'];
+        $params = array_merge($params, $link['params']);
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'etape.description_etape_plainte',
+            'stpl.description_statut_plainte',
+        ], $params);
 
-        $sql .= ' ORDER BY p.date_depot DESC NULLS LAST, p.plainte_id DESC';
-
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateFromWhere(
+            $select,
+            $from . $search['sql'],
+            $search['params'],
+            'ORDER BY p.date_depot DESC NULLS LAST, p.plainte_id DESC'
+        );
     }
 
     /**
@@ -124,16 +135,67 @@ class PlainteModel extends Model
         return is_array($row) ? $row : null;
     }
 
-    public function nextCaseNumber(): string
+    /**
+     * Generate a complaint number while holding a transaction-scoped advisory
+     * lock for its jurisdiction/commune/minute prefix.
+     *
+     * The caller must insert the complaint in the same open transaction.
+     */
+    public function nextCaseNumber(int $juridictionId, int $communeId): string
     {
-        $year = date('Y');
-        $row  = $this->db->query(
-            "SELECT COUNT(*)::int AS total FROM plainte.plainte WHERE numero_dossier LIKE ?",
-            ['JH-' . $year . '-%']
+        $location = $this->db->query(
+            <<<'SQL'
+                SELECT j.code_juridiction, c.code_commune
+                FROM juridiction.juridiction AS j
+                CROSS JOIN localite.localite_commune AS c
+                WHERE j.juridiction_id = ?
+                  AND c.commune_id = ?
+                LIMIT 1
+            SQL,
+            [$juridictionId, $communeId]
         )->getRowArray();
-        $seq = ((int) ($row['total'] ?? 0)) + 1;
 
-        return sprintf('JH-%s-%05d', $year, $seq);
+        if (! $location) {
+            throw new \RuntimeException('Complaint jurisdiction or commune not found.');
+        }
+
+        $courtCode = $this->normalizeCaseCode((string) ($location['code_juridiction'] ?? ''));
+        $communeCode = $this->normalizeCaseCode((string) ($location['code_commune'] ?? ''));
+        if ($courtCode === '' || $communeCode === '') {
+            throw new \RuntimeException('Complaint jurisdiction or commune code is missing.');
+        }
+
+        $prefix = sprintf(
+            '%s-%s-%s',
+            $courtCode,
+            $communeCode,
+            date('Y.m.d.H.i')
+        );
+
+        // Serializes generators for this exact prefix until COMMIT/ROLLBACK.
+        $this->db->query('SELECT pg_advisory_xact_lock(hashtext(?))', [$prefix]);
+
+        $row = $this->db->query(
+            <<<'SQL'
+                SELECT COALESCE(MAX(RIGHT(numero_dossier, 3)::int), 0)::int AS sequence
+                FROM plainte.plainte
+                WHERE numero_dossier LIKE ?
+                  AND RIGHT(numero_dossier, 3) ~ '^[0-9]{3}$'
+            SQL,
+            [$prefix . '-%']
+        )->getRowArray();
+
+        $sequence = ((int) ($row['sequence'] ?? 0)) + 1;
+        if ($sequence > 999) {
+            throw new \RuntimeException('Complaint number sequence exhausted for this minute.');
+        }
+
+        return $prefix . '-' . str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);
+    }
+
+    private function normalizeCaseCode(string $value): string
+    {
+        return preg_replace('/[^A-Z0-9]+/', '', mb_strtoupper(trim($value))) ?? '';
     }
 
     /**
@@ -148,6 +210,7 @@ class PlainteModel extends Model
                 c.heure_audience,
                 c.lieu_audience,
                 c.emise_le,
+                c.observations,
                 sc.description_statut_convocation,
                 j.nom_juridiction
             FROM convocation.convocation AS c
@@ -197,6 +260,7 @@ class PlainteModel extends Model
                 v.dispositif,
                 v.date_limite_recours,
                 v.recours_exerce,
+                v.upload_rapport_verdict,
                 tv.description_type_verdict,
                 j.nom_juridiction,
                 nj.desc_niveau_juridiction
@@ -225,11 +289,21 @@ class PlainteModel extends Model
                 r.nouvelle_plainte_id,
                 nj.desc_niveau_juridiction,
                 j.nom_juridiction,
-                p.numero_dossier AS nouvelle_plainte_numero
+                p.numero_dossier AS nouvelle_plainte_numero,
+                appeal_doc.document_plainte_id AS appeal_document_id,
+                appeal_doc.nom_fichier AS appeal_document_name,
+                appeal_doc.fichier_chemin_stockage AS appeal_document_path
             FROM recours.recours AS r
             LEFT JOIN juridiction.niveau_juridiction AS nj ON nj.niveau_juridiction_id = r.niveau_juridiction_id
             LEFT JOIN juridiction.juridiction AS j ON j.juridiction_id = r.juridiction_id
             LEFT JOIN plainte.plainte AS p ON p.plainte_id = r.nouvelle_plainte_id
+            LEFT JOIN LATERAL (
+                SELECT d.document_plainte_id, d.nom_fichier, d.fichier_chemin_stockage
+                FROM plainte.document_plainte AS d
+                WHERE d.plainte_id = r.nouvelle_plainte_id
+                ORDER BY d.document_plainte_id ASC
+                LIMIT 1
+            ) AS appeal_doc ON TRUE
             WHERE r.plainte_parent_id = ?
                OR r.nouvelle_plainte_id = ?
             ORDER BY r.date_recours DESC NULLS LAST, r.recours_id DESC
@@ -314,10 +388,11 @@ class PlainteModel extends Model
     /**
      * Communal court complaints (niveau_juridiction_id = 1).
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listByJurisdictionLevel(int $niveauJuridictionId = 1): array
+    public function listByJurisdictionLevel(int $niveauJuridictionId = 1, ?int $personneId = null, ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 p.plainte_id,
@@ -337,19 +412,34 @@ class PlainteModel extends Model
             JOIN plainte.statut_plainte AS stpl
                 ON stpl.statut_plainte_id = p.statut_plainte_id
             WHERE p.niveau_juridiction_id = ?
-            ORDER BY p.date_depot DESC NULLS LAST, p.created_at DESC NULLS LAST
         SQL;
+        $params = [$niveauJuridictionId];
+        $link   = $this->personneLinkClause($personneId);
+        $sql   .= $link['sql'];
+        $params = array_merge($params, $link['params']);
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'etape.description_etape_plainte',
+            'stpl.description_statut_plainte',
+        ], $params);
 
-        return $this->db->query($sql, [$niveauJuridictionId])->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY p.date_depot DESC NULLS LAST, p.created_at DESC NULLS LAST'
+        );
     }
 
     /**
      * Complaints with parent case at a given jurisdiction level (2 = provincial, 3 = regional).
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listWithParentByLevel(int $niveauJuridictionId): array
+    public function listWithParentByLevel(int $niveauJuridictionId, ?int $personneId = null, ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 p.plainte_id,
@@ -373,34 +463,49 @@ class PlainteModel extends Model
             JOIN plainte.plainte AS p_parent
                 ON p_parent.plainte_id = p.plainte_parent_id
             WHERE p.niveau_juridiction_id = ?
-            ORDER BY p.date_depot DESC NULLS LAST, p.created_at DESC NULLS LAST
         SQL;
+        $params = [$niveauJuridictionId];
+        $link   = $this->personneLinkClause($personneId);
+        $sql   .= $link['sql'];
+        $params = array_merge($params, $link['params']);
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'p_parent.numero_dossier',
+            'etape.description_etape_plainte',
+            'stpl.description_statut_plainte',
+        ], $params);
 
-        return $this->db->query($sql, [$niveauJuridictionId])->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY p.date_depot DESC NULLS LAST, p.created_at DESC NULLS LAST'
+        );
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listProvincialWithParent(): array
+    public function listProvincialWithParent(?int $personneId = null, ?ListPager $pager = null): array
     {
-        return $this->listWithParentByLevel(2);
+        return $this->listWithParentByLevel(2, $personneId, $pager);
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listRegionalWithParent(): array
+    public function listRegionalWithParent(?int $personneId = null, ?ListPager $pager = null): array
     {
-        return $this->listWithParentByLevel(3);
+        return $this->listWithParentByLevel(3, $personneId, $pager);
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listMinistryWithParent(): array
+    public function listMinistryWithParent(?int $personneId = null, ?ListPager $pager = null): array
     {
-        return $this->listWithParentByLevel(4);
+        return $this->listWithParentByLevel(4, $personneId, $pager);
     }
 
     /**
@@ -408,7 +513,7 @@ class PlainteModel extends Model
      *
      * @return list<array{statut_plainte_id:mixed,description_statut_plainte:string,total:int}>
      */
-    public function statusCountsByJurisdictionLevel(int $niveauJuridictionId): array
+    public function statusCountsByJurisdictionLevel(int $niveauJuridictionId, ?int $personneId = null): array
     {
         $sql = <<<'SQL'
             SELECT
@@ -419,11 +524,14 @@ class PlainteModel extends Model
             JOIN plainte.statut_plainte AS stpl
                 ON stpl.statut_plainte_id = p.statut_plainte_id
             WHERE p.niveau_juridiction_id = ?
-            GROUP BY p.statut_plainte_id, stpl.description_statut_plainte
-            ORDER BY total DESC
         SQL;
+        $params = [$niveauJuridictionId];
+        $link   = $this->personneLinkClause($personneId);
+        $sql   .= $link['sql'];
+        $params = array_merge($params, $link['params']);
+        $sql   .= ' GROUP BY p.statut_plainte_id, stpl.description_statut_plainte ORDER BY total DESC';
 
-        return $this->db->query($sql, [$niveauJuridictionId])->getResultArray();
+        return $this->db->query($sql, $params)->getResultArray();
     }
 
     /**
@@ -518,5 +626,27 @@ class PlainteModel extends Model
     public function findMinistryById(int $plainteId): ?array
     {
         return $this->findWithParentById($plainteId, 4);
+    }
+
+    /**
+     * Restrict queries to complaints linked to a person via plainte_role_personne.
+     *
+     * @return array{sql:string,params:list<int>}
+     */
+    private function personneLinkClause(?int $personneId): array
+    {
+        if ($personneId === null || $personneId < 1) {
+            return ['sql' => '', 'params' => []];
+        }
+
+        return [
+            'sql'    => ' AND EXISTS (
+                SELECT 1 FROM plainte.plainte_role_personne prp_me
+                WHERE prp_me.plainte_id = p.plainte_id
+                  AND prp_me.personne_id = ?
+                  AND prp_me.role_personne_id IN (1, 2)
+            )',
+            'params' => [$personneId],
+        ];
     }
 }

@@ -16,6 +16,8 @@ $pageLength   = $pageLength ?? 10;
 <div class="jh-table-wrap jh-table-wrap--complaints">
     <table class="table table-hover jh-table jh-datatable jh-complaint-list-table w-100"
            data-page-length="<?= (int) $pageLength ?>"
+           data-server-page="<?= ! empty($pager) ? '1' : '0' ?>"
+           data-paging="<?= ! empty($pager) ? 'false' : 'true' ?>"
            data-order-col="6"
            data-order-dir="desc"
            data-length-change="<?= $pageLength <= 5 ? 'false' : 'true' ?>"
@@ -71,4 +73,5 @@ $pageLength   = $pageLength ?? 10;
             <?php endforeach; ?>
         </tbody>
     </table>
+    <?= ! empty($pager) ? view('partials/bo_pager', ['pager' => $pager]) : '' ?>
 </div>

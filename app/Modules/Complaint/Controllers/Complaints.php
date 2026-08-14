@@ -2,6 +2,9 @@
 
 namespace Modules\Complaint\Controllers;
 
+use App\Libraries\ComplaintFileAccess;
+use App\Libraries\JurisdictionAccess;
+use CodeIgniter\HTTP\ResponseInterface;
 use Modules\Complaint\Models\EtapePlainteModel;
 use Modules\Complaint\Models\PlainteParcelleModel;
 use Modules\Complaint\Models\PlainteRolePersonneModel;
@@ -20,39 +23,44 @@ use Modules\People\Models\PersonneModel;
 class Complaints extends \App\Controllers\BaseController
 {
     private BackofficeComplaintService $service;
+    private JurisdictionAccess $access;
 
     public function __construct()
     {
         $this->service = new BackofficeComplaintService();
+        $this->access  = new JurisdictionAccess();
     }
 
     public function index()
     {
-        $filters = [
+        $filters = $this->access->scopeFilters([
             'province_id'           => $this->request->getGet('province_id'),
             'commune_id'            => $this->request->getGet('commune_id'),
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'juridiction_id'        => $this->request->getGet('juridiction_id'),
             'statut_plainte_id'     => $this->request->getGet('statut_plainte_id'),
             'date_depot'            => $this->request->getGet('date_depot'),
-        ];
+        ]);
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing = $this->service->list($filters);
+
         return view('Modules\Complaint\Views\complaints\index', [
             'title'         => lang('Backoffice.cmp_title'),
             'active'        => 'complaints-list',
-            'items'         => $this->service->list($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
             'levels'        => (new NiveauJuridictionModel())->options(),
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
-            ]),
+            ])),
             'statuses' => (new StatutPlainteModel())->options($niveauId > 0 ? $niveauId : null, false),
             'user'     => $this->sampleUser(),
         ]);
@@ -73,8 +81,12 @@ class Complaints extends \App\Controllers\BaseController
 
     public function store()
     {
+        if (! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_id'))) {
+            return redirect()->back()->withInput()->with('error', lang('Backoffice.login_err_unauthorized_access'));
+        }
+
         $filesByType = $this->collectDocuments();
-        $result      = $this->service->create($this->request->getPost(), $filesByType);
+        $result      = $this->service->create($this->request->getPost(), $filesByType, [], $this->collectParcelFiles());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.cmp_err_save')]);
         }
@@ -84,6 +96,10 @@ class Complaints extends \App\Controllers\BaseController
 
     public function edit(int $id)
     {
+        if (! $this->access->canAccessComplaint($id)) {
+            return redirect()->to(site_url('backoffice/complaints'))->with('error', lang('Backoffice.cmp_err_not_found'));
+        }
+
         $record = $this->service->find($id);
         if (! $record) {
             return redirect()->to(site_url('backoffice/complaints'))->with('error', lang('Backoffice.cmp_err_not_found'));
@@ -117,7 +133,12 @@ class Complaints extends \App\Controllers\BaseController
 
     public function update(int $id)
     {
-        $result = $this->service->update($id, $this->request->getPost(), $this->collectDocuments());
+        if (! $this->access->canAccessComplaint($id)
+            || ! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_id'))) {
+            return redirect()->to(site_url('backoffice/complaints'))->with('error', lang('Backoffice.cmp_err_not_found'));
+        }
+
+        $result = $this->service->update($id, $this->request->getPost(), $this->collectDocuments(), $this->collectParcelFiles());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.cmp_err_save')]);
         }
@@ -127,10 +148,23 @@ class Complaints extends \App\Controllers\BaseController
 
     public function show(int $id)
     {
+        if (! $this->access->canAccessComplaint($id)) {
+            return redirect()->to(site_url('backoffice/complaints'))->with('error', lang('Backoffice.cmp_err_not_found'));
+        }
+
         $details = $this->service->details($id);
         if (! $details) {
             return redirect()->to(site_url('backoffice/complaints'))->with('error', lang('Backoffice.cmp_err_not_found'));
         }
+
+        foreach ($details['verdicts'] as &$verdict) {
+            $verdict['can_access_document'] = $this->access->canAccessVerdict((int) ($verdict['verdict_id'] ?? 0));
+        }
+        unset($verdict);
+        foreach ($details['appeals'] as &$appeal) {
+            $appeal['can_access_document'] = $this->access->canAccessAppeal((int) ($appeal['recours_id'] ?? 0));
+        }
+        unset($appeal);
 
         return view('Modules\Complaint\Views\complaints\show', array_merge($details, [
             'title'  => lang('Backoffice.cmp_details_title'),
@@ -149,6 +183,41 @@ class Complaints extends \App\Controllers\BaseController
         ]);
     }
 
+    public function file(int $complaintId, string $kind, int $resourceId, string $mode): ResponseInterface
+    {
+        if (! can_access('backoffice/complaints/show') || ! $this->access->canAccessComplaint($complaintId)) {
+            return $this->response->setStatusCode(404)->setBody(lang('Backoffice.cmp_file_not_found'));
+        }
+        if (($kind === 'verdict' && ! $this->access->canAccessVerdict($resourceId))
+            || ($kind === 'appeal' && ! $this->access->canAccessAppeal($resourceId))) {
+            return $this->response->setStatusCode(404)->setBody(lang('Backoffice.cmp_file_not_found'));
+        }
+
+        $file = (new ComplaintFileAccess())->resolve($complaintId, $kind, $resourceId);
+        if ($file === null || ! in_array($mode, ['view', 'download'], true)) {
+            return $this->response->setStatusCode(404)->setBody(lang('Backoffice.cmp_file_not_found'));
+        }
+
+        if ($mode === 'download') {
+            return $this->response
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->download($file['path'], null)
+                ->setFileName($file['name']);
+        }
+
+        $mime = mime_content_type($file['path']) ?: 'application/octet-stream';
+        $name = str_replace(['"', "\r", "\n"], '', $file['name']);
+
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->setHeader('Content-Disposition', 'inline; filename="' . $name . '"')
+            ->setBody((string) file_get_contents($file['path']));
+    }
+
     /**
      * @return array<int, list<\CodeIgniter\HTTP\Files\UploadedFile|null>>
      */
@@ -164,6 +233,31 @@ class Complaints extends \App\Controllers\BaseController
         foreach ($docs as $typeId => $fileOrList) {
             $list = is_array($fileOrList) ? $fileOrList : [$fileOrList];
             $out[(int) $typeId] = $list;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<int, \CodeIgniter\HTTP\Files\UploadedFile|null>
+     */
+    private function collectParcelFiles(): array
+    {
+        $files   = $this->request->getFiles();
+        $parcels = $files['parcels'] ?? [];
+        if (! is_array($parcels)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($parcels as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $file = $row['upload_titre_foncier'] ?? null;
+            if ($file instanceof \CodeIgniter\HTTP\Files\UploadedFile) {
+                $out[(int) $index] = $file;
+            }
         }
 
         return $out;
@@ -194,16 +288,25 @@ class Complaints extends \App\Controllers\BaseController
             }
         }
 
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_merge(
+            (array) ($record['complainant_ids'] ?? []),
+            (array) ($record['defendant_ids'] ?? []),
+            (array) ($record['witness_ids'] ?? []),
+            (array) (old('complainant_ids') ?: []),
+            (array) (old('defendant_ids') ?: []),
+            (array) (old('witness_ids') ?: [])
+        )))));
+
         return [
             'levels'        => $levels,
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
-            ]),
-            'people'     => (new PersonneModel())->options(),
+            ])),
+            'people'     => (new PersonneModel())->optionsForForm($ids),
             'hasWitness' => (new RolePersonneModel())->findWitnessId() !== null,
             'allZones'   => [],
             'allCollines'=> [],

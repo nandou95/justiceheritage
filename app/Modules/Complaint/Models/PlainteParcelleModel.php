@@ -19,6 +19,7 @@ class PlainteParcelleModel extends Model
         'commune_parcelle_id',
         'zone_parcelle_id',
         'colline_parcelle_id',
+        'upload_titre_foncier',
         'created_at',
     ];
 

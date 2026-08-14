@@ -2,6 +2,7 @@
 
 namespace Modules\Administration\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class UtilisateurModel extends Model
@@ -41,10 +42,11 @@ class UtilisateurModel extends Model
      *   juridiction_id?: int|null,   // maps to u.juridiction_id
      *   statut_compte_id?: int|null  // maps to u.statut_compte_id
      * } $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listWithRelations(array $filters = []): array
+    public function listWithRelations(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 u.utilisateur_id,
@@ -124,9 +126,22 @@ class UtilisateurModel extends Model
             $params[] = (int) $filters['statut_compte_id'];
         }
 
-        $sql .= ' ORDER BY u.nom_utilisateur ASC, u.prenom_utilisateur ASC';
+        $search = $pager->searchClause([
+            'u.nom_utilisateur',
+            'u.prenom_utilisateur',
+            'u.numero_cni',
+            'u.numero_matricule',
+            'u.email',
+            'u.telephone',
+            'p.libelle_profil',
+            'j.nom_juridiction',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY u.nom_utilisateur ASC, u.prenom_utilisateur ASC'
+        );
     }
 
     /**

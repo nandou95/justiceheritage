@@ -122,13 +122,14 @@
     <div class="bo-table-toolbar">
         <label class="bo-table-search">
             <i class="bi bi-search" aria-hidden="true"></i>
-            <input type="search" class="form-control" id="ntf-c-table-search" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" aria-label="<?= esc(lang('Backoffice.search_placeholder')) ?>">
+            <input type="search" class="form-control" name="q" id="ntf-c-table-search" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" aria-label="<?= esc(lang('Backoffice.search_placeholder')) ?>" autocomplete="off">
         </label>
         <?= view('Modules\AuditLog\Views\partials\export_toolbar', ['tableId' => 'ntf-c-table', 'filename' => 'complainant-notifications']) ?>
     </div>
 
-    <div class="table-responsive bo-table-wrap">
-        <table class="table table-hover bo-table jh-datatable w-100" id="ntf-c-table" data-page-length="10" data-order-col="5" data-order-dir="desc" data-dom="lrtip">
+    <div class="bo-table-wrap">
+        <div class="table-responsive">
+        <table class="table table-hover bo-table jh-datatable w-100" id="ntf-c-table" data-server-page="1" data-page-length="10" data-order-col="5" data-order-dir="desc" data-dom="t">
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.ntf_col_subject')) ?></th>
@@ -175,6 +176,8 @@
         <?php if (! $items): ?>
             <p class="bo-empty-hint"><?= esc(lang('Backoffice.ntf_empty')) ?></p>
         <?php endif; ?>
+        </div>
+        <?= view('partials/bo_pager', ['pager' => $pager ?? []]) ?>
     </div>
 </section>
 

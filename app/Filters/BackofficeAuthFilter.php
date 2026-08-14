@@ -4,6 +4,7 @@ namespace App\Filters;
 
 use App\Libraries\BackofficeAccess;
 use App\Libraries\BackofficeAuth;
+use App\Libraries\QueryGuard;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -42,6 +43,8 @@ class BackofficeAuthFilter implements FilterInterface
         if ($path === 'backoffice/logout') {
             return null;
         }
+
+        QueryGuard::boot();
 
         $auth = new BackofficeAuth();
         if (! $auth->isAuthenticated()) {

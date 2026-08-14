@@ -2,6 +2,7 @@
 
 namespace Modules\Notification\Services;
 
+use App\Libraries\ListPager;
 use Modules\Notification\Models\NotificationUtilisateurModel;
 use Modules\Notification\Models\StatutNotificationModel;
 
@@ -84,13 +85,15 @@ class InboxNotificationService
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listForUser(int $utilisateurId, ?int $statusId = null): array
     {
         if ($utilisateurId < 1) {
-            return [];
+            return ListPager::empty();
         }
+
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = db_connect()->table('notification.notification_utilisateur AS n')
@@ -123,14 +126,20 @@ class InboxNotificationService
                 $builder->where('n.statut_notification_id', $statusId);
             }
 
-            $rows = $builder->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'n.sujet',
+                'n.corps',
+                'c.description_canal_notification',
+                's.description_statut_notification',
+            ]);
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Inbox list failed: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(fn (array $row): array => $this->mapRow($row), $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapRow($row));
     }
 
     /**

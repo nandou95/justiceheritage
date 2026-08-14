@@ -2,6 +2,7 @@
 
 namespace Modules\Hearings\Services;
 
+use App\Libraries\ListPager;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\Administration\Models\ProfilModel;
@@ -60,12 +61,12 @@ class BackofficeHearingService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->hearings->listFiltered([
+            $page = $this->hearings->listFiltered([
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
@@ -76,26 +77,32 @@ class BackofficeHearingService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list hearings: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(function (array $row): array {
-            $id = (int) $row['audience_id'];
+        $ids        = array_map(static fn (array $row): int => (int) $row['audience_id'], $page['items']);
+        $byAudience = $this->safe(fn () => $this->hearingComplaints->listByAudienceIds($ids));
+        if (! is_array($byAudience)) {
+            $byAudience = [];
+        }
+
+        return ListPager::mapItems($page, static function (array $row) use ($byAudience): array {
+            $id    = (int) $row['audience_id'];
             $start = substr((string) ($row['heure_debut'] ?? $row['heure_audience'] ?? ''), 0, 5);
             $end   = substr((string) ($row['heure_fin'] ?? ''), 0, 5);
             $period = trim($start . ($end !== '' ? ' / ' . $end : ''), ' /');
 
             return [
-                'id'                => $id,
-                'court'             => trim(($row['desc_niveau_juridiction'] ?? '') . ' / ' . ($row['nom_juridiction'] ?? ''), ' /'),
-                'hearing_at'        => trim(($row['date_audience'] ?? '') . ' ' . substr((string) ($row['heure_audience'] ?? ''), 0, 5)),
-                'complaints_count'  => (int) ($row['complaints_count'] ?? 0),
-                'venue'             => $row['lieu_audience'] ?? '—',
-                'period'            => $period !== '' ? $period : '—',
-                'status'            => $row['description_statut_audience'] ?? '—',
-                'complaints'        => $this->safe(fn () => $this->hearingComplaints->listByAudience($id)),
+                'id'               => $id,
+                'court'            => trim(($row['desc_niveau_juridiction'] ?? '') . ' / ' . ($row['nom_juridiction'] ?? ''), ' /'),
+                'hearing_at'       => trim(($row['date_audience'] ?? '') . ' ' . substr((string) ($row['heure_audience'] ?? ''), 0, 5)),
+                'complaints_count' => (int) ($row['complaints_count'] ?? 0),
+                'venue'            => $row['lieu_audience'] ?? '—',
+                'period'           => $period !== '' ? $period : '—',
+                'status'           => $row['description_statut_audience'] ?? '—',
+                'complaints'       => $byAudience[$id] ?? [],
             ];
-        }, $rows);
+        });
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Modules\Summons\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class ConvocationModel extends Model
@@ -31,10 +32,11 @@ class ConvocationModel extends Model
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listFiltered(array $filters = []): array
+    public function listFiltered(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 c.convocation_id,
@@ -94,9 +96,19 @@ class ConvocationModel extends Model
             $params[] = $filters['date_audience'];
         }
 
-        $sql .= ' ORDER BY c.date_audience DESC NULLS LAST, c.heure_audience DESC NULLS LAST, c.convocation_id DESC';
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'c.lieu_audience',
+            'sc.description_statut_convocation',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY c.date_audience DESC NULLS LAST, c.heure_audience DESC NULLS LAST, c.convocation_id DESC'
+        );
     }
 
     /**
@@ -159,12 +171,12 @@ class ConvocationModel extends Model
      * Complaints currently at a stage that requires summons generation.
      *
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listComplaintsRequiringSummons(array $filters = []): array
+    public function listComplaintsRequiringSummons(array $filters = [], ?ListPager $pager = null): array
     {
-        $sql = <<<'SQL'
-            SELECT
+        $pager ??= ListPager::fromRequest();
+        $select = <<<'SQL'
                 p.plainte_id,
                 p.numero_dossier,
                 p.objet,
@@ -180,14 +192,10 @@ class ConvocationModel extends Model
                 etape.description_etape_plainte,
                 etape.is_convocation,
                 stpl.description_statut_plainte,
-                (
-                    SELECT COUNT(*) FROM plaignant.plainte_role_personne prp
-                    WHERE prp.plainte_id = p.plainte_id
-                ) AS people_count,
-                (
-                    SELECT COUNT(*) FROM plainte.plainte_parcelle pp
-                    WHERE pp.plainte_id = p.plainte_id
-                ) AS parcels_count
+                (SELECT COUNT(*)::int FROM plainte.plainte_role_personne prp WHERE prp.plainte_id = p.plainte_id) AS people_count,
+                (SELECT COUNT(*)::int FROM plainte.plainte_parcelle parc WHERE parc.plainte_id = p.plainte_id) AS parcels_count
+        SQL;
+        $from = <<<'SQL'
             FROM plainte.plainte AS p
             JOIN plainte.etape_plainte AS etape ON etape.etape_plainte_id = p.etape_plainte_id
             LEFT JOIN juridiction.juridiction AS j ON j.juridiction_id = p.juridiction_id
@@ -200,28 +208,39 @@ class ConvocationModel extends Model
 
         $params = [];
         if (! empty($filters['niveau_juridiction_id'])) {
-            $sql .= ' AND p.niveau_juridiction_id = ?';
+            $from .= ' AND p.niveau_juridiction_id = ?';
             $params[] = (int) $filters['niveau_juridiction_id'];
         }
         if (! empty($filters['province_id'])) {
-            $sql .= ' AND j.province_id = ?';
+            $from .= ' AND j.province_id = ?';
             $params[] = (int) $filters['province_id'];
         }
         if (! empty($filters['commune_id'])) {
-            $sql .= ' AND j.commune_id = ?';
+            $from .= ' AND j.commune_id = ?';
             $params[] = (int) $filters['commune_id'];
         }
         if (! empty($filters['juridiction_id'])) {
-            $sql .= ' AND p.juridiction_id = ?';
+            $from .= ' AND p.juridiction_id = ?';
             $params[] = (int) $filters['juridiction_id'];
         }
         if (! empty($filters['date_depot'])) {
-            $sql .= ' AND p.date_depot::date = ?::date';
+            $from .= ' AND p.date_depot::date = ?::date';
             $params[] = $filters['date_depot'];
         }
 
-        $sql .= ' ORDER BY p.date_depot DESC NULLS LAST, p.plainte_id DESC';
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'etape.description_etape_plainte',
+            'stpl.description_statut_plainte',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateFromWhere(
+            $select,
+            $from . $search['sql'],
+            $search['params'],
+            'ORDER BY p.date_depot DESC NULLS LAST, p.plainte_id DESC'
+        );
     }
 }

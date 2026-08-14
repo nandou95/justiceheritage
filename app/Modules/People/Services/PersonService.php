@@ -2,6 +2,7 @@
 
 namespace Modules\People\Services;
 
+use App\Libraries\ListPager;
 use App\Models\SexeModel;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use DateTimeImmutable;
@@ -41,12 +42,12 @@ class PersonService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listPeople(array $query = []): array
     {
         try {
-            $rows = $this->people->listWithRelations([
+            $page = $this->people->listWithRelations([
                 'province_naissance_id' => ! empty($query['province_naissance_id']) ? (int) $query['province_naissance_id'] : null,
                 'commune_naissance_id'  => ! empty($query['commune_naissance_id']) ? (int) $query['commune_naissance_id'] : null,
                 'zone_naissance_id'     => ! empty($query['zone_naissance_id']) ? (int) $query['zone_naissance_id'] : null,
@@ -57,10 +58,10 @@ class PersonService
         } catch (Throwable $e) {
             log_message('error', 'Failed to list people: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(fn (array $row): array => $this->mapListRow($row), $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapListRow($row));
     }
 
     /**

@@ -67,6 +67,7 @@
         'complaints'   => $regionalComplaints ?? [],
         'emptyMessage' => lang('Portal.list_empty_message'),
         'pageLength'   => 10,
+        'pager'        => $pager ?? [],
     ]) ?>
 </section>
 

@@ -2,6 +2,7 @@
 
 namespace Modules\Administration\Services;
 
+use App\Libraries\ListPager;
 use App\Models\SexeModel;
 use DateTimeImmutable;
 use Modules\Administration\Models\JuridictionModel;
@@ -48,7 +49,7 @@ class UserService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listUsers(array $query = []): array
     {
@@ -65,7 +66,7 @@ class UserService
         }
 
         try {
-            $rows = $this->users->listWithRelations([
+            $page = $this->users->listWithRelations([
                 'province_id'      => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'       => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
                 'juridiction_id'   => ! empty($query['juridiction_id']) ? (int) $query['juridiction_id'] : null,
@@ -74,10 +75,10 @@ class UserService
         } catch (Throwable $e) {
             log_message('error', 'Failed to list users: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(function (array $row): array {
+        return ListPager::mapItems($page, function (array $row): array {
             $isActive = $this->statuses->isActiveStatus(
                 isset($row['statut_compte_id']) ? (int) $row['statut_compte_id'] : null
             );
@@ -96,7 +97,7 @@ class UserService
                 'is_active'       => $isActive,
                 'jurisdiction'    => $row['nom_juridiction'] ?? '—',
             ];
-        }, $rows);
+        });
     }
 
     /**

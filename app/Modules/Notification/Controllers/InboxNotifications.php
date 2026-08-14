@@ -21,10 +21,13 @@ class InboxNotifications extends \App\Controllers\BaseController
             return redirect()->to(site_url('backoffice/login'));
         }
 
+        $listing = $this->inbox->listForUser($userId);
+
         return view('Modules\Notification\Views\inbox\index', [
             'title'         => lang('Backoffice.inbox_title'),
             'active'        => 'my-notifications',
-            'notifications' => $this->inbox->listForUser($userId),
+            'notifications' => $listing['items'],
+            'pager'         => $listing,
             'unreadCount'   => $this->inbox->unreadCount($userId),
         ]);
     }

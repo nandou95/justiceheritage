@@ -2,6 +2,7 @@
 
 namespace Modules\Verdicts\Services;
 
+use App\Libraries\ListPager;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use DateTimeImmutable;
 use Modules\Administration\Models\AuditLogModel;
@@ -60,12 +61,12 @@ class BackofficeVerdictService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->verdicts->listFiltered([
+            $page = $this->verdicts->listFiltered([
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
@@ -77,17 +78,17 @@ class BackofficeVerdictService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list verdicts: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static fn (array $row): array => [
+        return ListPager::mapItems($page, static fn (array $row): array => [
             'id'          => (int) $row['verdict_id'],
             'case_number' => $row['numero_dossier'] ?? '',
             'subject'     => $row['objet'] ?? '',
             'court'       => trim(($row['desc_niveau_juridiction'] ?? '') . ' / ' . ($row['nom_juridiction'] ?? ''), ' /'),
             'type'        => $row['description_type_verdict'] ?? '—',
             'verdict_date'=> $row['date_verdict'] ?? '',
-        ], $rows);
+        ]);
     }
 
     /**

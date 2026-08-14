@@ -42,7 +42,7 @@ class ConvocationDestinataireModel extends Model
             FROM convocation.convocation_destinataire AS cd
             LEFT JOIN convocation.statut_convocation AS sc
                 ON sc.statut_convocation_id = cd.statut_convocation_id
-            LEFT JOIN plaignant.plainte_role_personne AS prp
+            LEFT JOIN plainte.plainte_role_personne AS prp
                 ON prp.plainte_role_personne_id = cd.plainte_role_personne_id
             LEFT JOIN plaignant.personne AS pe ON pe.personne_id = prp.personne_id
             LEFT JOIN plaignant.role_personne AS rp ON rp.role_personne_id = prp.role_personne_id

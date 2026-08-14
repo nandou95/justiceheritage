@@ -2,6 +2,7 @@
 
 namespace Modules\Appeals\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class RecoursModel extends Model
@@ -25,10 +26,11 @@ class RecoursModel extends Model
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listFiltered(array $filters = []): array
+    public function listFiltered(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 r.recours_id,
@@ -94,9 +96,20 @@ class RecoursModel extends Model
             $sql .= ' AND (r.dans_les_delais = FALSE OR r.dans_les_delais IS NULL)';
         }
 
-        $sql .= ' ORDER BY r.date_recours DESC NULLS LAST, r.recours_id DESC';
+        $search = $pager->searchClause([
+            'np.numero_dossier',
+            'np.objet',
+            'pp.numero_dossier',
+            'pp.objet',
+            'j.nom_juridiction',
+            'nj.desc_niveau_juridiction',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY r.date_recours DESC NULLS LAST, r.recours_id DESC'
+        );
     }
 
     /**
@@ -189,6 +202,7 @@ class RecoursModel extends Model
                   WHERE r.verdict_conteste_id = v.verdict_id
               )
             ORDER BY p.plainte_id, v.date_verdict DESC NULLS LAST, v.verdict_id DESC
+            LIMIT 80
         SQL;
 
         return $this->db->query($sql)->getResultArray();
@@ -199,13 +213,6 @@ class RecoursModel extends Model
      */
     public function findEligibleParent(int $plainteId): ?array
     {
-        foreach ($this->listEligibleParents() as $row) {
-            if ((int) $row['plainte_id'] === $plainteId) {
-                return $row;
-            }
-        }
-
-        // Also allow already-linked parent when editing
         $sql = <<<'SQL'
             SELECT
                 p.plainte_id,

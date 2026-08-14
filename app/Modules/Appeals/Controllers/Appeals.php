@@ -2,6 +2,7 @@
 
 namespace Modules\Appeals\Controllers;
 
+use App\Libraries\JurisdictionAccess;
 use Modules\Appeals\Services\BackofficeAppealService;
 use Modules\Complaint\Models\PlainteParcelleModel;
 use Modules\Complaint\Models\PlainteRolePersonneModel;
@@ -16,39 +17,44 @@ use Modules\People\Models\PersonneModel;
 class Appeals extends \App\Controllers\BaseController
 {
     private BackofficeAppealService $service;
+    private JurisdictionAccess $access;
 
     public function __construct()
     {
         $this->service = new BackofficeAppealService();
+        $this->access  = new JurisdictionAccess();
     }
 
     public function index()
     {
-        $filters = [
+        $filters = $this->access->scopeFilters([
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'province_id'           => $this->request->getGet('province_id'),
             'commune_id'            => $this->request->getGet('commune_id'),
             'juridiction_id'        => $this->request->getGet('juridiction_id'),
             'date_recours'          => $this->request->getGet('date_recours'),
             'dans_les_delais'       => $this->request->getGet('dans_les_delais'),
-        ];
+        ]);
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing    = $this->service->list($filters);
+
         return view('Modules\Appeals\Views\appeals\index', [
             'title'         => lang('Backoffice.apl_title'),
             'active'        => 'appeals',
-            'items'         => $this->service->list($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'levels'        => (new NiveauJuridictionModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
-            ]),
+            ])),
             'user' => $this->sampleUser(),
         ]);
     }
@@ -66,13 +72,18 @@ class Appeals extends \App\Controllers\BaseController
                 'zone_parcelle_id' => '', 'colline_parcelle_id' => '',
             ]],
             'docTypes' => [],
-            'parents'  => $this->service->eligibleParentOptions(),
+            'parents'  => $this->eligibleParentsForUser(),
             'user'     => $this->sampleUser(),
         ]));
     }
 
     public function store()
     {
+        if (! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_id'))
+            || ! $this->access->canUseComplaintAsAppealParent((int) $this->request->getPost('plainte_parent_id'))) {
+            return redirect()->back()->withInput()->with('error', lang('Backoffice.login_err_unauthorized_access'));
+        }
+
         $result = $this->service->create($this->request->getPost(), $this->collectDocuments());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.apl_err_save')]);
@@ -83,6 +94,10 @@ class Appeals extends \App\Controllers\BaseController
 
     public function edit(int $id)
     {
+        if (! $this->access->canAccessAppeal($id)) {
+            return redirect()->to(site_url('backoffice/appeals'))->with('error', lang('Backoffice.apl_err_not_found'));
+        }
+
         $record = $this->service->find($id);
         if (! $record) {
             return redirect()->to(site_url('backoffice/appeals'))->with('error', lang('Backoffice.apl_err_not_found'));
@@ -109,7 +124,7 @@ class Appeals extends \App\Controllers\BaseController
         $record['witness_ids']      = old('witness_ids') ?: ($witnessId ? array_column($roles->listByPlainte($nouvelleId, $witnessId), 'personne_id') : []);
 
         $niveauId = (int) (old('niveau_juridiction_id') ?: ($record['niveau_juridiction_id'] ?? 0));
-        $parents  = $this->service->eligibleParentOptions();
+        $parents  = $this->eligibleParentsForUser();
         // Ensure current parent remains in options when editing
         $parentId = (int) ($record['plainte_parent_id'] ?? 0);
         if ($parentId && ! array_filter($parents, static fn ($p) => (int) $p['id'] === $parentId)) {
@@ -137,6 +152,12 @@ class Appeals extends \App\Controllers\BaseController
 
     public function update(int $id)
     {
+        if (! $this->access->canAccessAppeal($id)
+            || ! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_id'))
+            || ! $this->access->canUseComplaintAsAppealParent((int) $this->request->getPost('plainte_parent_id'))) {
+            return redirect()->to(site_url('backoffice/appeals'))->with('error', lang('Backoffice.apl_err_not_found'));
+        }
+
         $result = $this->service->update($id, $this->request->getPost(), $this->collectDocuments());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.apl_err_save')]);
@@ -147,6 +168,10 @@ class Appeals extends \App\Controllers\BaseController
 
     public function show(int $id)
     {
+        if (! $this->access->canAccessAppeal($id)) {
+            return redirect()->to(site_url('backoffice/appeals'))->with('error', lang('Backoffice.apl_err_not_found'));
+        }
+
         $details = $this->service->details($id);
         if (! $details) {
             return redirect()->to(site_url('backoffice/appeals'))->with('error', lang('Backoffice.apl_err_not_found'));
@@ -163,14 +188,14 @@ class Appeals extends \App\Controllers\BaseController
     {
         return $this->response->setJSON([
             'ok'      => true,
-            'options' => $this->service->eligibleParentOptions(),
+            'options' => $this->eligibleParentsForUser(),
         ]);
     }
 
     public function parentInfo(int $plainteId)
     {
         $parent = null;
-        foreach ($this->service->eligibleParentOptions() as $opt) {
+        foreach ($this->eligibleParentsForUser() as $opt) {
             if ((int) $opt['id'] === $plainteId) {
                 $parent = $opt;
                 break;
@@ -205,6 +230,10 @@ class Appeals extends \App\Controllers\BaseController
 
     private function serveDocument(int $documentId, bool $download)
     {
+        if (! $this->access->canAccessComplaintDocument($documentId)) {
+            return redirect()->back()->with('error', lang('Backoffice.apl_err_doc_missing'));
+        }
+
         $doc = (new \Modules\Complaint\Models\DocumentPlainteModel())->find($documentId);
         if (! $doc || empty($doc['fichier_chemin_stockage'])) {
             return redirect()->back()->with('error', lang('Backoffice.apl_err_doc_missing'));
@@ -262,16 +291,25 @@ class Appeals extends \App\Controllers\BaseController
         $communeId  = (int) (old('commune_id') ?: ($record['commune_id'] ?? 0));
         $niveauId   = (int) (old('niveau_juridiction_id') ?: ($record['niveau_juridiction_id'] ?? 0));
 
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_merge(
+            (array) ($record['complainant_ids'] ?? []),
+            (array) ($record['defendant_ids'] ?? []),
+            (array) ($record['witness_ids'] ?? []),
+            (array) (old('complainant_ids') ?: []),
+            (array) (old('defendant_ids') ?: []),
+            (array) (old('witness_ids') ?: [])
+        )))));
+
         return [
             'levels'        => (new NiveauJuridictionModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
-            ]),
-            'people'     => (new PersonneModel())->options(),
+            ])),
+            'people'     => (new PersonneModel())->optionsForForm($ids),
             'hasWitness' => (new RolePersonneModel())->findWitnessId() !== null,
         ];
     }
@@ -296,6 +334,17 @@ class Appeals extends \App\Controllers\BaseController
             'dans_les_delais'       => null,
             'date_limite_recours'   => null,
         ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function eligibleParentsForUser(): array
+    {
+        return array_values(array_filter(
+            $this->service->eligibleParentOptions(),
+            fn (array $option): bool => $this->access->canUseComplaintAsAppealParent((int) ($option['id'] ?? 0))
+        ));
     }
 
     /**

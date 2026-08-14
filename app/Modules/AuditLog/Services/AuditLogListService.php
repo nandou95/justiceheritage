@@ -2,6 +2,8 @@
 
 namespace Modules\AuditLog\Services;
 
+use App\Libraries\ListPager;
+
 /**
  * Read/query helpers for System Logs (complainant + back-office user audit trails).
  */
@@ -9,11 +11,12 @@ class AuditLogListService
 {
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listComplainantLogs(array $filters = []): array
     {
-        $db = db_connect();
+        $db    = db_connect();
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = $db->table('audit_log.audit_log_personne a')
@@ -55,14 +58,23 @@ class AuditLogListService
                 $builder->where('a.created_at <=', $filters['date_to'] . ' 23:59:59');
             }
 
-            $rows = $builder->orderBy('a.created_at', 'DESC')->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'a.action',
+                'a.table_cible',
+                'p.prenom_personne',
+                'p.nom_personne',
+                'p.email',
+                'p.numero_cni',
+            ]);
+            $builder->orderBy('a.created_at', 'DESC');
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list complainant audit logs: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             return [
                 'id'                 => (int) $row['id'],
                 'personne_id'        => (int) ($row['personne_id'] ?? 0),
@@ -77,7 +89,7 @@ class AuditLogListService
                 'user_agent'         => (string) ($row['user_agent'] ?? ''),
                 'created_at'         => self::formatDateTime($row['created_at'] ?? null),
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -140,11 +152,12 @@ class AuditLogListService
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listUserLogs(array $filters = []): array
     {
-        $db = db_connect();
+        $db    = db_connect();
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = $db->table('audit_log.audit_log a')
@@ -201,14 +214,23 @@ class AuditLogListService
                 $builder->where('a.created_at <=', $filters['date_to'] . ' 23:59:59');
             }
 
-            $rows = $builder->orderBy('a.created_at', 'DESC')->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'a.action',
+                'a.table_cible',
+                'u.prenom_utilisateur',
+                'u.nom_utilisateur',
+                'pr.libelle_profil',
+                'j.nom_juridiction',
+            ]);
+            $builder->orderBy('a.created_at', 'DESC');
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list user audit logs: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             return [
                 'id'                => (int) $row['id'],
                 'utilisateur_id'    => (int) ($row['utilisateur_id'] ?? 0),
@@ -222,7 +244,7 @@ class AuditLogListService
                 'user_agent'        => (string) ($row['user_agent'] ?? ''),
                 'created_at'        => self::formatDateTime($row['created_at'] ?? null),
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -307,6 +329,7 @@ class AuditLogListService
                 FROM audit_log.audit_log_personne a
                 JOIN plaignant.personne p ON p.personne_id = a.personne_id
                 ORDER BY label
+                LIMIT 200
             ")->getResultArray();
         } catch (\Throwable $e) {
             return [];
@@ -332,6 +355,7 @@ class AuditLogListService
                 FROM audit_log.audit_log a
                 JOIN administration.utilisateur u ON u.utilisateur_id = a.utilisateur_id
                 ORDER BY label
+                LIMIT 200
             ")->getResultArray();
         } catch (\Throwable $e) {
             return [];

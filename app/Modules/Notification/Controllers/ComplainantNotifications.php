@@ -37,10 +37,13 @@ class ComplainantNotifications extends \App\Controllers\BaseController
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
 
+        $listing     = $this->notifications->listComplainantNotifications($filters);
+
         return view('Modules\Notification\Views\complainant\index', [
             'title'        => lang('Backoffice.ntf_complainant_title'),
             'active'       => 'ntf-complainants',
-            'items'        => $this->notifications->listComplainantNotifications($filters),
+            'items'        => $listing['items'],
+            'pager'        => $listing,
             'filters'      => $filters,
             'channels'     => (new CanalNotificationModel())->options(),
             'statuses'     => (new StatutNotificationModel())->options(),

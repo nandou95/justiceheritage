@@ -2,6 +2,8 @@
 
 namespace Modules\Notification\Services;
 
+use App\Libraries\JurisdictionAccess;
+use App\Libraries\ListPager;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\Notification\Models\NotificationPersonneModel;
 use Modules\Notification\Models\NotificationUtilisateurModel;
@@ -31,11 +33,12 @@ class BackofficeNotificationService
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listComplainantNotifications(array $filters = []): array
     {
-        $db = db_connect();
+        $db    = db_connect();
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = $db->table('notification.notification_personne n')
@@ -59,6 +62,11 @@ class BackofficeNotificationService
                 ->join('notification.statut_notification s', 's.statut_notification_id = n.statut_notification_id', 'left')
                 ->join('plaignant.personne p', 'p.personne_id = n.personne_id', 'left')
                 ->join('plainte.plainte pl', 'pl.plainte_id = n.plainte_id', 'left');
+
+            $access = new JurisdictionAccess();
+            if (! $access->isAdministrator()) {
+                $builder->where('pl.juridiction_id', $access->jurisdictionId());
+            }
 
             if (! empty($filters['canal_notification_id'])) {
                 $builder->where('n.canal_notification_id', (int) $filters['canal_notification_id']);
@@ -85,14 +93,23 @@ class BackofficeNotificationService
                 $builder->where('n.envoye_le <=', $filters['date_to'] . ' 23:59:59');
             }
 
-            $rows = $builder->orderBy('n.envoye_le', 'DESC')->orderBy('n.notification_personne_id', 'DESC')->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'n.sujet',
+                'p.prenom_personne',
+                'p.nom_personne',
+                'pl.numero_dossier',
+                'c.description_canal_notification',
+                's.description_statut_notification',
+            ]);
+            $builder->orderBy('n.envoye_le', 'DESC')->orderBy('n.notification_personne_id', 'DESC');
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list complainant notifications: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             return [
                 'id'            => (int) $row['id'],
                 'subject'       => (string) ($row['sujet'] ?? ''),
@@ -103,7 +120,7 @@ class BackofficeNotificationService
                 'sent_at'       => self::formatDateTime($row['envoye_le'] ?? null),
                 'read_at'       => self::formatDateTime($row['lu_le'] ?? null, true),
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -118,7 +135,7 @@ class BackofficeNotificationService
         $db = db_connect();
 
         try {
-            $row = $db->table('notification.notification_personne n')
+            $builder = $db->table('notification.notification_personne n')
                 ->select("
                     n.*,
                     c.description_canal_notification AS channel,
@@ -134,9 +151,12 @@ class BackofficeNotificationService
                 ->join('notification.statut_notification s', 's.statut_notification_id = n.statut_notification_id', 'left')
                 ->join('plaignant.personne p', 'p.personne_id = n.personne_id', 'left')
                 ->join('plainte.plainte pl', 'pl.plainte_id = n.plainte_id', 'left')
-                ->where('n.notification_personne_id', $id)
-                ->get()
-                ->getFirstRow('array');
+                ->where('n.notification_personne_id', $id);
+            $access = new JurisdictionAccess();
+            if (! $access->isAdministrator()) {
+                $builder->where('pl.juridiction_id', $access->jurisdictionId());
+            }
+            $row = $builder->get()->getFirstRow('array');
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load complainant notification {id}: {message}', [
                 'id'      => $id,
@@ -250,11 +270,12 @@ class BackofficeNotificationService
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listUserNotifications(array $filters = []): array
     {
-        $db = db_connect();
+        $db    = db_connect();
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = $db->table('notification.notification_utilisateur n')
@@ -282,6 +303,11 @@ class BackofficeNotificationService
                 ->join('administration.utilisateur u', 'u.utilisateur_id = n.utilisateur_id', 'left')
                 ->join('administration.profil pr', 'pr.profil_id = u.profil_id', 'left')
                 ->join('juridiction.juridiction j', 'j.juridiction_id = u.juridiction_id', 'left');
+
+            $access = new JurisdictionAccess();
+            if (! $access->isAdministrator()) {
+                $builder->where('u.juridiction_id', $access->jurisdictionId());
+            }
 
             if (! empty($filters['canal_notification_id'])) {
                 $builder->where('n.canal_notification_id', (int) $filters['canal_notification_id']);
@@ -314,14 +340,24 @@ class BackofficeNotificationService
                 $builder->where('n.envoye_le <=', $filters['date_to'] . ' 23:59:59');
             }
 
-            $rows = $builder->orderBy('n.envoye_le', 'DESC')->orderBy('n.notification_utilisateur_id', 'DESC')->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'n.sujet',
+                'u.prenom_utilisateur',
+                'u.nom_utilisateur',
+                'pr.libelle_profil',
+                'j.nom_juridiction',
+                'c.description_canal_notification',
+                's.description_statut_notification',
+            ]);
+            $builder->orderBy('n.envoye_le', 'DESC')->orderBy('n.notification_utilisateur_id', 'DESC');
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list user notifications: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             return [
                 'id'           => (int) $row['id'],
                 'subject'      => (string) ($row['sujet'] ?? ''),
@@ -333,7 +369,7 @@ class BackofficeNotificationService
                 'sent_at'      => self::formatDateTime($row['envoye_le'] ?? null),
                 'read_at'      => self::formatDateTime($row['lu_le'] ?? null, true),
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -348,7 +384,7 @@ class BackofficeNotificationService
         $db = db_connect();
 
         try {
-            $row = $db->table('notification.notification_utilisateur n')
+            $builder = $db->table('notification.notification_utilisateur n')
                 ->select("
                     n.*,
                     c.description_canal_notification AS channel,
@@ -365,9 +401,12 @@ class BackofficeNotificationService
                 ->join('administration.utilisateur u', 'u.utilisateur_id = n.utilisateur_id', 'left')
                 ->join('administration.profil pr', 'pr.profil_id = u.profil_id', 'left')
                 ->join('juridiction.juridiction j', 'j.juridiction_id = u.juridiction_id', 'left')
-                ->where('n.notification_utilisateur_id', $id)
-                ->get()
-                ->getFirstRow('array');
+                ->where('n.notification_utilisateur_id', $id);
+            $access = new JurisdictionAccess();
+            if (! $access->isAdministrator()) {
+                $builder->where('u.juridiction_id', $access->jurisdictionId());
+            }
+            $row = $builder->get()->getFirstRow('array');
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load user notification {id}: {message}', [
                 'id'      => $id,
@@ -482,14 +521,20 @@ class BackofficeNotificationService
      */
     public function complainantOptions(): array
     {
+        $access = new JurisdictionAccess();
+        $scope  = $access->isAdministrator() ? '' : ' WHERE pl.juridiction_id = ?';
+        $params = $access->isAdministrator() ? [] : [$access->jurisdictionId()];
         try {
             $rows = db_connect()->query("
                 SELECT DISTINCT p.personne_id AS id,
                        TRIM(CONCAT(COALESCE(p.prenom_personne, ''), ' ', COALESCE(p.nom_personne, ''))) AS label
                 FROM notification.notification_personne n
                 JOIN plaignant.personne p ON p.personne_id = n.personne_id
+                JOIN plainte.plainte pl ON pl.plainte_id = n.plainte_id
+                {$scope}
                 ORDER BY label
-            ")->getResultArray();
+                LIMIT 200
+            ", $params)->getResultArray();
         } catch (\Throwable $e) {
             return [];
         }
@@ -505,14 +550,19 @@ class BackofficeNotificationService
      */
     public function complaintOptions(): array
     {
+        $access = new JurisdictionAccess();
+        $scope  = $access->isAdministrator() ? '' : ' WHERE pl.juridiction_id = ?';
+        $params = $access->isAdministrator() ? [] : [$access->jurisdictionId()];
         try {
             $rows = db_connect()->query("
                 SELECT DISTINCT pl.plainte_id AS id,
                        COALESCE(pl.numero_dossier, CONCAT('ID ', pl.plainte_id::text)) AS label
                 FROM notification.notification_personne n
                 JOIN plainte.plainte pl ON pl.plainte_id = n.plainte_id
+                {$scope}
                 ORDER BY label
-            ")->getResultArray();
+                LIMIT 200
+            ", $params)->getResultArray();
         } catch (\Throwable $e) {
             return [];
         }
@@ -528,14 +578,19 @@ class BackofficeNotificationService
      */
     public function userOptions(): array
     {
+        $access = new JurisdictionAccess();
+        $scope  = $access->isAdministrator() ? '' : ' WHERE u.juridiction_id = ?';
+        $params = $access->isAdministrator() ? [] : [$access->jurisdictionId()];
         try {
             $rows = db_connect()->query("
                 SELECT DISTINCT u.utilisateur_id AS id,
                        TRIM(CONCAT(COALESCE(u.prenom_utilisateur, ''), ' ', COALESCE(u.nom_utilisateur, ''))) AS label
                 FROM notification.notification_utilisateur n
                 JOIN administration.utilisateur u ON u.utilisateur_id = n.utilisateur_id
+                {$scope}
                 ORDER BY label
-            ")->getResultArray();
+                LIMIT 200
+            ", $params)->getResultArray();
         } catch (\Throwable $e) {
             return [];
         }

@@ -29,6 +29,117 @@
     return data.options || [];
   };
 
+  const bindPortalTableSearch = (inputId, tableId) => {
+    const input = document.getElementById(inputId);
+    const table = document.getElementById(tableId);
+    if (!input || !table || typeof DataTable === "undefined") {
+      return;
+    }
+    input.addEventListener("input", () => {
+      if (table.dataset.serverPage === "1") {
+        const form = input.closest(".bo-panel, .bo-crud-panel, .jh-portal-panel")?.querySelector("form.bo-filters");
+        if (!form) {
+          return;
+        }
+        clearTimeout(input._boSearchTimer);
+        input._boSearchTimer = setTimeout(() => form.submit(), 350);
+        return;
+      }
+      const dt = typeof DataTable.getInstance === "function" ? DataTable.getInstance(table) : null;
+      if (dt) {
+        dt.search(input.value).draw();
+      }
+    });
+  };
+
+  document.querySelectorAll(".bo-table-search input[type='search']").forEach((input) => {
+    bindPortalTableSearch(input.id, input.id.replace(/-search$/, ""));
+  });
+
+  const cmpFilters = document.querySelector("[data-portal-cmp-filters]");
+  if (cmpFilters) {
+    const province = cmpFilters.querySelector('[data-filter="province"]');
+    const commune = cmpFilters.querySelector('[data-filter="commune"]');
+    const niveau = cmpFilters.querySelector('[data-filter="niveau"]');
+    const juridiction = cmpFilters.querySelector('[data-filter="juridiction"]');
+    const statusFilter = cmpFilters.querySelector('[data-filter="status"]');
+    const filing = cmpFilters.querySelector("#cmp_filter_filing");
+    const apiCommunes = cmpFilters.dataset.apiCommunes || "";
+    const apiJurisdictions = cmpFilters.dataset.apiJurisdictions || "";
+    const apiStatuses = cmpFilters.dataset.apiStatuses || "";
+
+    const refreshCourts = async () => {
+      if (!juridiction || !apiJurisdictions) {
+        return;
+      }
+      const params = new URLSearchParams();
+      if (province?.value) params.set("province_id", province.value);
+      if (commune?.value) params.set("commune_id", commune.value);
+      if (niveau?.value) params.set("niveau_juridiction_id", niveau.value);
+      const options = await fetchOptions(`${apiJurisdictions}?${params.toString()}`);
+      fillSelect(juridiction, options, juridiction.options[0]?.textContent || "");
+    };
+
+    const refreshStatuses = async () => {
+      if (!statusFilter || !apiStatuses) {
+        return;
+      }
+      const params = new URLSearchParams({ active: "false" });
+      if (niveau?.value) params.set("niveau_juridiction_id", niveau.value);
+      const options = await fetchOptions(`${apiStatuses}?${params.toString()}`);
+      fillSelect(statusFilter, options, statusFilter.options[0]?.textContent || "");
+    };
+
+    const includeSearch = () => {
+      const q = document.getElementById("portal-cmp-table-search");
+      if (!q) {
+        return;
+      }
+      let hidden = cmpFilters.querySelector('input[name="q"][data-bo-q-sync]');
+      if (!hidden) {
+        hidden = document.createElement("input");
+        hidden.type = "hidden";
+        hidden.name = "q";
+        hidden.dataset.boQSync = "1";
+        cmpFilters.appendChild(hidden);
+      }
+      hidden.value = q.value.trim();
+    };
+
+    const submitFilters = () => {
+      includeSearch();
+      cmpFilters.submit();
+    };
+
+    province?.addEventListener("change", async () => {
+      fillSelect(commune, [], commune?.options[0]?.textContent || "");
+      if (juridiction) {
+        fillSelect(juridiction, [], juridiction.options[0]?.textContent || "");
+      }
+      if (province.value && apiCommunes) {
+        fillSelect(
+          commune,
+          await fetchOptions(`${apiCommunes}?province_id=${encodeURIComponent(province.value)}`),
+          commune?.options[0]?.textContent || ""
+        );
+      }
+      await refreshCourts();
+      submitFilters();
+    });
+    commune?.addEventListener("change", async () => {
+      await refreshCourts();
+      submitFilters();
+    });
+    niveau?.addEventListener("change", async () => {
+      await refreshCourts();
+      await refreshStatuses();
+      submitFilters();
+    });
+    juridiction?.addEventListener("change", () => submitFilters());
+    statusFilter?.addEventListener("change", () => submitFilters());
+    filing?.addEventListener("change", () => submitFilters());
+  }
+
   const cmpForm = document.querySelector("[data-bo-cmp-form]");
   if (!cmpForm) {
     return;
@@ -72,6 +183,50 @@
     }
     root.dataset.boMultiReady = "1";
 
+    const getOtherPartyRoot = () => {
+      const role = root.dataset.party;
+      if (role !== "complainant" && role !== "defendant") {
+        return null;
+      }
+      const otherRole = role === "complainant" ? "defendant" : "complainant";
+      return cmpForm.querySelector(`[data-party="${otherRole}"]`);
+    };
+
+    const getPartyExcludedIds = () => {
+      const otherSelect = getOtherPartyRoot()?.querySelector("[data-multi-source]");
+      if (!otherSelect) {
+        return new Set();
+      }
+      return new Set(
+        Array.from(otherSelect.selectedOptions)
+          .map((opt) => opt.value)
+          .filter(Boolean)
+      );
+    };
+
+    const deselectFromOtherParty = (value) => {
+      const otherRoot = getOtherPartyRoot();
+      const otherSelect = otherRoot?.querySelector("[data-multi-source]");
+      if (!otherSelect) {
+        return;
+      }
+      const otherOption = Array.from(otherSelect.options).find((opt) => opt.value === value);
+      if (!otherOption?.selected) {
+        return;
+      }
+      otherOption.selected = false;
+      otherRoot._boMultiRenderChips?.();
+      otherRoot._boMultiRenderDropdown?.();
+      otherRoot._boMultiSync?.();
+    };
+
+    const notifyOtherParty = () => {
+      const otherRoot = getOtherPartyRoot();
+      if (otherRoot?.querySelector(".bo-multi-select-box.is-open")) {
+        otherRoot._boMultiRenderDropdown?.();
+      }
+    };
+
     const syncValidity = () => {
       const msg = select.dataset.msgRequired || msgRequired;
       if (select.required && select.selectedOptions.length === 0) {
@@ -99,7 +254,11 @@
 
     const renderDropdown = () => {
       const query = search.value.trim().toLowerCase();
+      const excluded = getPartyExcludedIds();
       const options = Array.from(select.options).filter((opt) => {
+        if (excluded.has(opt.value) && !opt.selected) {
+          return false;
+        }
         if (!query) {
           return true;
         }
@@ -154,16 +313,55 @@
       if (!option) {
         return;
       }
-      option.selected = !option.selected;
+      const willSelect = !option.selected;
+      option.selected = willSelect;
+      if (willSelect) {
+        deselectFromOtherParty(value);
+      }
       renderChips();
       renderDropdown();
       select.dispatchEvent(new Event("change", { bubbles: true }));
+      notifyOtherParty();
     });
+
+    select.addEventListener("change", notifyOtherParty);
 
     search.addEventListener("focus", openDropdown);
     search.addEventListener("input", () => {
       openDropdown();
-      renderDropdown();
+      const apiPeople = cmpForm.dataset.apiPeople || "";
+      const query = search.value.trim();
+      if (!apiPeople || query.length < 1) {
+        renderDropdown();
+        return;
+      }
+      clearTimeout(root._boPeopleTimer);
+      root._boPeopleTimer = setTimeout(async () => {
+        try {
+          const response = await fetch(`${apiPeople}?q=${encodeURIComponent(query)}`, {
+            headers: { Accept: "application/json" },
+            credentials: "same-origin",
+          });
+          if (!response.ok) {
+            renderDropdown();
+            return;
+          }
+          const data = await response.json();
+          (data.options || []).forEach((opt) => {
+            const value = String(opt.id);
+            if (Array.from(select.options).some((existing) => existing.value === value)) {
+              return;
+            }
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = opt.label;
+            select.appendChild(option);
+          });
+        } catch (_err) {
+          // Keep local options if the search request fails.
+        }
+        renderDropdown();
+      }, 250);
     });
     search.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
@@ -181,6 +379,8 @@
     renderChips();
     syncValidity();
     root._boMultiSync = syncValidity;
+    root._boMultiRenderChips = renderChips;
+    root._boMultiRenderDropdown = renderDropdown;
     root._boMultiLabels = () =>
       Array.from(select.selectedOptions)
         .map((opt) => opt.textContent.trim())
@@ -301,12 +501,19 @@
     const first = container?.querySelector("[data-parcel-row]");
     if (!container || !first) return;
     const clone = first.cloneNode(true);
+    clone.querySelectorAll("[data-parcel-existing-file]").forEach((el) => el.remove());
     clone.querySelectorAll("textarea, input, select").forEach((el) => {
-      if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") el.value = "";
-      if (el.tagName === "SELECT" && !el.dataset.parcelProvince) {
+      if (el.type === "hidden" && el.name?.includes("existing_upload_titre_foncier")) {
+        el.remove();
+        return;
+      }
+      if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type !== "hidden")) {
+        el.value = "";
+      }
+      if (el.tagName === "SELECT" && !el.hasAttribute("data-parcel-province")) {
         el.innerHTML = el.options[0] ? `<option value="">${el.options[0].textContent}</option>` : "";
       }
-      if (el.dataset.parcelProvince) {
+      if (el.hasAttribute("data-parcel-province")) {
         el.selectedIndex = 0;
       }
     });
@@ -432,7 +639,16 @@
       setReview("province_id", selectLabel("province_id"));
       setReview("commune_id", selectLabel("commune_id"));
       setReview("juridiction_id", selectLabel("juridiction_id"));
-      setReview("complainant_ids", selectLabel("complainant_ids"));
+      const selfName = (cmpForm.dataset.selfPlaintiff || "").trim();
+      const others = selectLabel("complainant_ids");
+      const noneLabel = i18n.noneSelected || "—";
+      let complainants = selfName || others;
+      if (selfName && others && others !== noneLabel) {
+        complainants = `${selfName}, ${others}`;
+      } else if (selfName) {
+        complainants = selfName;
+      }
+      setReview("complainant_ids", complainants);
       setReview("defendant_ids", selectLabel("defendant_ids"));
       if (cmpForm.querySelector("#witness_ids")) {
         setReview("witness_ids", selectLabel("witness_ids"));

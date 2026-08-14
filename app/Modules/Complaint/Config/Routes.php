@@ -54,6 +54,10 @@ $routes->group('backoffice', ['namespace' => 'Modules\\Complaint\\Controllers'],
     $routes->get('complaints/create', 'Complaints::create');
     $routes->post('complaints', 'Complaints::store');
     $routes->get('complaints/(:num)', 'Complaints::show/$1');
+    $routes->get(
+        'complaints/(:num)/files/(:segment)/(:num)/(:segment)',
+        'Complaints::file/$1/$2/$3/$4'
+    );
     $routes->get('complaints/(:num)/edit', 'Complaints::edit/$1');
     $routes->post('complaints/(:num)', 'Complaints::update/$1');
     $routes->get('api/complaint-document-types', 'Complaints::documentTypes');

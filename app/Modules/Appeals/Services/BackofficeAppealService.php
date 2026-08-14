@@ -2,6 +2,7 @@
 
 namespace Modules\Appeals\Services;
 
+use App\Libraries\ListPager;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use DateTimeImmutable;
 use Modules\Administration\Models\AuditLogModel;
@@ -65,12 +66,12 @@ class BackofficeAppealService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->appeals->listFiltered([
+            $page = $this->appeals->listFiltered([
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
@@ -81,10 +82,10 @@ class BackofficeAppealService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list appeals: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             $level = $row['desc_niveau_juridiction'] ?? '';
             $court = $row['nom_juridiction'] ?? '';
             $within = db_bool($row['dans_les_delais'] ?? false);
@@ -101,7 +102,7 @@ class BackofficeAppealService
                 'within_deadline' => $within,
                 'within_label'    => $within ? lang('Backoffice.yes') : lang('Backoffice.no'),
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -235,7 +236,6 @@ class BackofficeAppealService
         $within     = $this->isWithinDeadline($parent['date_limite_recours'] ?? null, $appealDate);
 
         $plainteData = [
-            'numero_dossier'        => $this->plaintes->nextCaseNumber(),
             'objet'                 => trim((string) $input['objet']),
             'description'           => trim((string) $input['description']),
             'niveau_juridiction_id' => $niveauId,
@@ -246,23 +246,31 @@ class BackofficeAppealService
             'enregistre_par'        => $this->actorId(),
             'est_cree_par_plaigant' => false,
             'is_recours'            => true,
+            'type_plainte_id'       => 1,
             'created_at'            => date('Y-m-d H:i:s'),
             'updated_at'            => date('Y-m-d H:i:s'),
         ];
 
         $db = db_connect();
-        $db->transStart();
+        if (! $db->transBegin()) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_save')]];
+        }
+        $db->transException(true);
         $storedFiles = [];
 
         try {
+            $plainteData['numero_dossier'] = $this->plaintes->nextCaseNumber(
+                (int) $input['juridiction_id'],
+                (int) $input['commune_id']
+            );
             $nouvelleId = $this->plaintes->insert($plainteData, true);
             if (! $nouvelleId) {
                 throw new \RuntimeException('nouvelle plainte insert failed');
             }
 
-            $this->syncParties((int) $nouvelleId, $input, true);
+            $primaryPlaintiffRoleId = $this->syncParties((int) $nouvelleId, $input, true);
             $this->syncParcels((int) $nouvelleId, $input);
-            $storedFiles = $this->storeDocuments((int) $nouvelleId, $niveauId, $filesByType);
+            $storedFiles = $this->storeDocuments((int) $nouvelleId, $niveauId, $filesByType, $primaryPlaintiffRoleId);
 
             $recoursData = [
                 'verdict_conteste_id'   => (int) $parent['verdict_id'],
@@ -284,21 +292,17 @@ class BackofficeAppealService
             $this->syncAppealRoles((int) $recoursId, $input);
             $this->verdicts->update((int) $parent['verdict_id'], ['recours_exerce' => true]);
 
-            $db->transComplete();
+            if ($db->transStatus() === false || ! $db->transCommit()) {
+                throw new \RuntimeException('appeal transaction commit failed');
+            }
         } catch (\Throwable $e) {
-            $db->transRollback();
+            if ($db->transDepth > 0) {
+                $db->transRollback();
+            }
             foreach ($storedFiles as $path) {
                 $this->deleteFile($path);
             }
             log_message('error', 'Failed to create appeal: {message}', ['message' => $e->getMessage()]);
-
-            return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_save')]];
-        }
-
-        if ($db->transStatus() === false) {
-            foreach ($storedFiles as $path) {
-                $this->deleteFile($path);
-            }
 
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_save')]];
         }
@@ -364,10 +368,10 @@ class BackofficeAppealService
         try {
             $this->plaintes->update($nouvelleId, $plainteData);
             $this->parties->deleteByPlainte($nouvelleId);
-            $this->syncParties($nouvelleId, $input, true);
+            $primaryPlaintiffRoleId = $this->syncParties($nouvelleId, $input, true);
             $this->parcelles->deleteByPlainte($nouvelleId);
             $this->syncParcels($nouvelleId, $input);
-            $storedFiles = $this->storeDocuments($nouvelleId, $niveauId, $filesByType);
+            $storedFiles = $this->storeDocuments($nouvelleId, $niveauId, $filesByType, $primaryPlaintiffRoleId);
             $this->appeals->update($id, $recoursData);
             $this->syncAppealRoles($id, $input);
             $db->transComplete();
@@ -455,7 +459,7 @@ class BackofficeAppealService
     /**
      * @param array<string, mixed> $input
      */
-    private function syncParties(int $plainteId, array $input, bool $asAppellant): void
+    private function syncParties(int $plainteId, array $input, bool $asAppellant): int
     {
         $now = date('Y-m-d H:i:s');
         $map = [
@@ -467,12 +471,13 @@ class BackofficeAppealService
             $map[$witnessId] = $this->ids($input['witness_ids'] ?? []);
         }
 
+        $primaryPlaintiffRoleId = 0;
         foreach ($map as $roleId => $personneIds) {
             foreach ($personneIds as $personneId) {
                 if (! $this->people->find($personneId)) {
                     continue;
                 }
-                $this->parties->insert([
+                $linkId = $this->parties->insert([
                     'plainte_id'       => $plainteId,
                     'personne_id'      => $personneId,
                     'role_personne_id' => $roleId,
@@ -480,9 +485,21 @@ class BackofficeAppealService
                     'utilisateur_id'   => $this->actorId(),
                     'date_ajout'       => $now,
                     'created_at'       => $now,
-                ]);
+                ], true);
+                if (! $linkId) {
+                    throw new \RuntimeException('Appeal party insert failed.');
+                }
+                if ((int) $roleId === RolePersonneModel::ROLE_PLAIGNANT && $primaryPlaintiffRoleId < 1) {
+                    $primaryPlaintiffRoleId = (int) $linkId;
+                }
             }
         }
+
+        if ($primaryPlaintiffRoleId < 1) {
+            throw new \RuntimeException('Appeal requires at least one appellant.');
+        }
+
+        return $primaryPlaintiffRoleId;
     }
 
     /**
@@ -527,6 +544,7 @@ class BackofficeAppealService
                 'commune_parcelle_id'       => $communeId,
                 'zone_parcelle_id'          => ! empty($parcel['zone_parcelle_id']) ? (int) $parcel['zone_parcelle_id'] : null,
                 'colline_parcelle_id'       => ! empty($parcel['colline_parcelle_id']) ? (int) $parcel['colline_parcelle_id'] : null,
+                'upload_titre_foncier'      => trim((string) ($parcel['existing_upload_titre_foncier'] ?? '')),
                 'created_at'                => date('Y-m-d H:i:s'),
             ]);
         }
@@ -536,7 +554,7 @@ class BackofficeAppealService
      * @param array<int, list<UploadedFile|null>> $filesByType
      * @return list<string>
      */
-    private function storeDocuments(int $plainteId, int $niveauId, array $filesByType): array
+    private function storeDocuments(int $plainteId, int $niveauId, array $filesByType, int $plainteRolePersonneId): array
     {
         $stored = [];
         foreach ($filesByType as $typeId => $files) {
@@ -562,6 +580,7 @@ class BackofficeAppealService
                 $this->documents->insert([
                     'plainte_id'              => $plainteId,
                     'type_document_id'        => (int) $typeId,
+                    'plainte_role_personne_id'=> $plainteRolePersonneId,
                     'nom_fichier'             => $file->getClientName() ?: $name,
                     'fichier_chemin_stockage' => $relative,
                     'taille_octets'           => is_file($full) ? filesize($full) : null,
@@ -594,7 +613,7 @@ class BackofficeAppealService
             FROM audience.presence_audience AS pa
             JOIN audience.audience_plainte AS ap ON ap.audience_plainte_id = pa.audience_plainte_id
             JOIN audience.audience AS a ON a.audience_id = ap.audience_id
-            LEFT JOIN plaignant.plainte_role_personne AS prp ON prp.plainte_role_personne_id = pa.plainte_role_personne_id
+            LEFT JOIN plainte.plainte_role_personne AS prp ON prp.plainte_role_personne_id = pa.plainte_role_personne_id
             LEFT JOIN plaignant.personne AS pe ON pe.personne_id = COALESCE(pa.personne_id, prp.personne_id)
             LEFT JOIN plaignant.role_personne AS rp ON rp.role_personne_id = prp.role_personne_id
             WHERE ap.plainte_id = ?

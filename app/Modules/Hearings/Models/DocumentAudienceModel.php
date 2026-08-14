@@ -38,7 +38,7 @@ class DocumentAudienceModel extends Model
             FROM audience.document_audience AS d
             JOIN audience.audience_plainte AS ap ON ap.audience_plainte_id = d.audience_plainte_id
             JOIN plainte.plainte AS p ON p.plainte_id = ap.plainte_id
-            LEFT JOIN plaignant.plainte_role_personne AS prp ON prp.plainte_role_personne_id = d.apporte_par_partie
+            LEFT JOIN plainte.plainte_role_personne AS prp ON prp.plainte_role_personne_id = d.apporte_par_partie
             LEFT JOIN plaignant.personne AS pe ON pe.personne_id = prp.personne_id
             LEFT JOIN administration.utilisateur AS u ON u.utilisateur_id = d.enregistre_par
             WHERE ap.audience_id = ?

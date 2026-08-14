@@ -65,14 +65,11 @@ class DashboardAnalyticsService
         );
         $appealed = (int) $this->scalar('SELECT COUNT(*)::int FROM plainte.plainte WHERE COALESCE(is_recours, false) = TRUE');
         $avgDays = (float) $this->scalar(
-            "SELECT COALESCE(AVG(days), 0) FROM (
-                SELECT MIN(EXTRACT(EPOCH FROM (v.date_verdict::timestamp - p.date_depot::timestamp)) / 86400.0) AS days
-                FROM plainte.plainte p
-                INNER JOIN audience.audience_plainte ap ON ap.plainte_id = p.plainte_id
-                INNER JOIN verdict.verdict v ON v.audience_plainte_id = ap.audience_plainte_id
-                WHERE p.date_depot IS NOT NULL
-                GROUP BY p.plainte_id
-             ) t"
+            "SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (v.date_verdict::timestamp - p.date_depot::timestamp)) / 86400.0), 0)
+             FROM verdict.verdict v
+             INNER JOIN audience.audience_plainte ap ON ap.audience_plainte_id = v.audience_plainte_id
+             INNER JOIN plainte.plainte p ON p.plainte_id = ap.plainte_id
+             WHERE p.date_depot IS NOT NULL AND v.date_verdict IS NOT NULL"
         );
 
         $byLevel = $this->groupCount(
@@ -209,7 +206,7 @@ class DashboardAnalyticsService
             "SELECT COALESCE(AVG(cnt), 0) FROM (
                 SELECT COUNT(pr.plainte_id)::float AS cnt
                 FROM plaignant.personne p
-                LEFT JOIN plaignant.plainte_role_personne pr ON pr.personne_id = p.personne_id
+                LEFT JOIN plainte.plainte_role_personne pr ON pr.personne_id = p.personne_id
                 GROUP BY p.personne_id
              ) t"
         );
@@ -234,7 +231,7 @@ class DashboardAnalyticsService
         $topActive = $this->groupCount(
             "SELECT TRIM(CONCAT(COALESCE(p.prenom_personne,''),' ',COALESCE(p.nom_personne,''))) AS label, COUNT(pr.plainte_id)::int AS total
              FROM plaignant.personne p
-             INNER JOIN plaignant.plainte_role_personne pr ON pr.personne_id = p.personne_id
+             INNER JOIN plainte.plainte_role_personne pr ON pr.personne_id = p.personne_id
              GROUP BY 1 ORDER BY total DESC LIMIT 10"
         );
 

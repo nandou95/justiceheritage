@@ -78,12 +78,13 @@
     }
 
     const pageLength = Number(table.dataset.pageLength || 10);
+    const serverPage = table.dataset.serverPage === "1";
     const orderCol = Number(table.dataset.orderCol ?? -1);
     const orderDir = table.dataset.orderDir || "desc";
-    const paging = table.dataset.paging !== "false";
-    const searching = table.dataset.searching !== "false";
-    const info = table.dataset.info !== "false";
-    const lengthChange = table.dataset.lengthChange !== "false";
+    const paging = serverPage ? false : table.dataset.paging !== "false";
+    const searching = serverPage ? false : table.dataset.searching !== "false";
+    const info = serverPage ? false : table.dataset.info !== "false";
+    const lengthChange = serverPage ? false : table.dataset.lengthChange !== "false";
 
     const orderableTargets = [];
     const searchableTargets = [];
@@ -123,6 +124,7 @@
       autoWidth: false,
       order: orderCol >= 0 ? [[orderCol, orderDir]] : [],
       columnDefs,
+      dom: serverPage ? "t" : (table.dataset.dom || "lfrtip"),
     });
 
     dt.on("draw", () => initTooltips(table));

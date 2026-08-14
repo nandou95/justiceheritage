@@ -34,10 +34,11 @@ $partySelect = static function (
     string $label,
     array $people,
     array $selectedIds,
-    bool $required
+    bool $required,
+    ?string $partyRole = null
 ): void {
     ?>
-    <div class="bo-multi-select" data-bo-multi-select>
+    <div class="bo-multi-select" data-bo-multi-select<?= $partyRole ? ' data-party="' . esc($partyRole, 'attr') . '"' : '' ?>>
         <label class="form-label" for="<?= esc($id, 'attr') ?>"><?= esc($label) ?><?= $required ? ' *' : '' ?></label>
         <div class="bo-multi-select-box">
             <div class="bo-multi-select-chips" data-multi-chips></div>
@@ -78,6 +79,7 @@ $partySelect = static function (
           data-api-collines="<?= esc(site_url('api/collines'), 'attr') ?>"
           data-api-jurisdictions="<?= esc(site_url('backoffice/api/court-jurisdictions'), 'attr') ?>"
           data-api-doc-types="<?= esc(site_url('backoffice/api/complaint-document-types'), 'attr') ?>"
+          data-api-people="<?= esc(site_url('backoffice/api/people'), 'attr') ?>"
           data-msg-required="<?= esc(lang('Backoffice.validation_required'), 'attr') ?>"
           data-msg-parties="<?= esc(lang('Backoffice.cmp_err_complainants'), 'attr') ?>"
           data-msg-defendants="<?= esc(lang('Backoffice.cmp_err_defendants'), 'attr') ?>"
@@ -203,7 +205,7 @@ $partySelect = static function (
                                         <input class="form-control" type="number" step="0.01" min="0" name="parcels[<?= $i ?>][superficie_maitre_carreau]" value="<?= esc($parcel['superficie_maitre_carreau'] ?? '') ?>">
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_field_province')) ?> *</label>
+                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_province')) ?> *</label>
                                         <select class="form-select" name="parcels[<?= $i ?>][province_parcelle_id]" data-parcel-province required>
                                             <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                             <?php foreach ($provinces as $opt): ?>
@@ -213,7 +215,7 @@ $partySelect = static function (
                                         <div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div>
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_field_commune')) ?> *</label>
+                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_commune')) ?> *</label>
                                         <select class="form-select" name="parcels[<?= $i ?>][commune_parcelle_id]" data-parcel-commune required>
                                             <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                             <?php if (! empty($parcel['commune_parcelle_id'])): ?>
@@ -223,7 +225,7 @@ $partySelect = static function (
                                         <div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div>
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label"><?= esc(lang('Backoffice.people_field_zone')) ?></label>
+                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_zone')) ?></label>
                                         <select class="form-select" name="parcels[<?= $i ?>][zone_parcelle_id]" data-parcel-zone>
                                             <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                             <?php if (! empty($parcel['zone_parcelle_id'])): ?>
@@ -232,13 +234,26 @@ $partySelect = static function (
                                         </select>
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label"><?= esc(lang('Backoffice.people_field_colline')) ?></label>
+                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_colline')) ?></label>
                                         <select class="form-select" name="parcels[<?= $i ?>][colline_parcelle_id]" data-parcel-colline>
                                             <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                             <?php if (! empty($parcel['colline_parcelle_id'])): ?>
                                                 <option value="<?= esc($parcel['colline_parcelle_id']) ?>" selected><?= esc($parcel['colline_name'] ?? $parcel['colline_parcelle_id']) ?></option>
                                             <?php endif; ?>
                                         </select>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_land_title')) ?></label>
+                                        <input class="form-control" type="file" name="parcels[<?= $i ?>][upload_titre_foncier]"
+                                               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                                        <p class="form-text mb-0"><?= esc(lang('Backoffice.cmp_parcel_land_title_hint')) ?></p>
+                                        <?php if (! empty($parcel['upload_titre_foncier'])): ?>
+                                            <input type="hidden" name="parcels[<?= $i ?>][existing_upload_titre_foncier]" value="<?= esc($parcel['upload_titre_foncier'], 'attr') ?>">
+                                            <p class="form-text mb-0" data-parcel-existing-file>
+                                                <?= esc(lang('Backoffice.cmp_parcel_land_title_current')) ?>:
+                                                <?= esc(basename((string) $parcel['upload_titre_foncier'])) ?>
+                                            </p>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -256,10 +271,10 @@ $partySelect = static function (
                     <p class="bo-wizard-step-lead"><?= esc(lang('Backoffice.cmp_wizard_step3_lead')) ?></p>
                     <div class="row g-3">
                         <div class="col-12 col-lg-<?= ! empty($hasWitness) ? '4' : '6' ?>">
-                            <?php $partySelect('complainant_ids', 'complainant_ids[]', lang('Backoffice.cmp_field_complainants'), $people, $complainants, true); ?>
+                            <?php $partySelect('complainant_ids', 'complainant_ids[]', lang('Backoffice.cmp_field_complainants'), $people, $complainants, true, 'complainant'); ?>
                         </div>
                         <div class="col-12 col-lg-<?= ! empty($hasWitness) ? '4' : '6' ?>">
-                            <?php $partySelect('defendant_ids', 'defendant_ids[]', lang('Backoffice.cmp_field_defendants'), $people, $defendants, true); ?>
+                            <?php $partySelect('defendant_ids', 'defendant_ids[]', lang('Backoffice.cmp_field_defendants'), $people, $defendants, true, 'defendant'); ?>
                         </div>
                         <?php if (! empty($hasWitness)): ?>
                             <div class="col-12 col-lg-4">

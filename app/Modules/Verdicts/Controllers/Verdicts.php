@@ -2,6 +2,7 @@
 
 namespace Modules\Verdicts\Controllers;
 
+use App\Libraries\JurisdictionAccess;
 use Modules\CourtJurisdiction\Models\CommuneModel;
 use Modules\CourtJurisdiction\Models\JuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
@@ -13,15 +14,17 @@ use Modules\Verdicts\Services\BackofficeVerdictService;
 class Verdicts extends \App\Controllers\BaseController
 {
     private BackofficeVerdictService $service;
+    private JurisdictionAccess $access;
 
     public function __construct()
     {
         $this->service = new BackofficeVerdictService();
+        $this->access  = new JurisdictionAccess();
     }
 
     public function index()
     {
-        $filters = [
+        $filters = $this->access->scopeFilters([
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'province_id'           => $this->request->getGet('province_id'),
             'commune_id'            => $this->request->getGet('commune_id'),
@@ -29,24 +32,27 @@ class Verdicts extends \App\Controllers\BaseController
             'date_verdict'          => $this->request->getGet('date_verdict'),
             'type_verdict_id'       => $this->request->getGet('type_verdict_id'),
             'statut_audience_id'    => $this->request->getGet('statut_audience_id'),
-        ];
+        ]);
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing    = $this->service->list($filters);
+
         return view('Modules\Verdicts\Views\verdicts\index', [
             'title'         => lang('Backoffice.vrd_title'),
             'active'        => 'verdicts-list',
-            'items'         => $this->service->list($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'levels'        => (new NiveauJuridictionModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
-            ]),
+            ])),
             'types'          => (new TypeVerdictModel())->options(),
             'hearingStatuses' => (new StatutAudienceModel())->options(),
             'user'           => $this->sampleUser(),
@@ -61,7 +67,10 @@ class Verdicts extends \App\Controllers\BaseController
         $juridictionId = (int) (old('juridiction_id') ?: 0);
         $apId          = (int) (old('audience_plainte_id') ?: 0);
 
-        $eligible = $this->service->eligibleAudiencePlainteOptions($juridictionId ?: null, $niveauId ?: null);
+        $eligibleJurisdiction = $this->access->isAdministrator()
+            ? ($juridictionId ?: null)
+            : ($this->access->jurisdictionId() ?: -1);
+        $eligible = $this->service->eligibleAudiencePlainteOptions($eligibleJurisdiction, $niveauId ?: null);
         $audienceId = 0;
         $hearingDate = null;
         foreach ($eligible as $opt) {
@@ -94,11 +103,11 @@ class Verdicts extends \App\Controllers\BaseController
             'levels'        => (new NiveauJuridictionModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
-            ]),
+            ])),
             'types'         => (new TypeVerdictModel())->options(),
             'hearings'      => $eligible,
             'judges'        => $this->service->hearingJudgeOptions($audienceId),
@@ -110,6 +119,10 @@ class Verdicts extends \App\Controllers\BaseController
 
     public function store()
     {
+        if (! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_id'))) {
+            return redirect()->back()->withInput()->with('error', lang('Backoffice.login_err_unauthorized_access'));
+        }
+
         $file = $this->request->getFile('upload_rapport_verdict');
         $result = $this->service->create($this->request->getPost(), $file);
         if (! ($result['ok'] ?? false)) {
@@ -121,6 +134,10 @@ class Verdicts extends \App\Controllers\BaseController
 
     public function show(int $id)
     {
+        if (! $this->access->canAccessVerdict($id)) {
+            return redirect()->to(site_url('backoffice/verdicts'))->with('error', lang('Backoffice.vrd_err_not_found'));
+        }
+
         $details = $this->service->details($id);
         if (! $details) {
             return redirect()->to(site_url('backoffice/verdicts'))->with('error', lang('Backoffice.vrd_err_not_found'));
@@ -137,6 +154,12 @@ class Verdicts extends \App\Controllers\BaseController
     {
         $juridictionId = (int) ($this->request->getGet('juridiction_id') ?? 0);
         $niveauId      = (int) ($this->request->getGet('niveau_juridiction_id') ?? 0);
+        if (! $this->access->isAdministrator()) {
+            $juridictionId = $this->access->jurisdictionId();
+            if ($juridictionId < 1) {
+                return $this->response->setStatusCode(403)->setJSON(['ok' => false, 'options' => []]);
+            }
+        }
 
         return $this->response->setJSON([
             'ok'      => true,
@@ -149,7 +172,10 @@ class Verdicts extends \App\Controllers\BaseController
         $audiencePlainteId = (int) ($this->request->getGet('audience_plainte_id') ?? 0);
         $audienceId = 0;
         $hearingDate = null;
-        foreach ($this->service->eligibleAudiencePlainteOptions() as $opt) {
+        $juridictionId = $this->access->isAdministrator()
+            ? null
+            : ($this->access->jurisdictionId() ?: -1);
+        foreach ($this->service->eligibleAudiencePlainteOptions($juridictionId) as $opt) {
             if ((int) $opt['id'] === $audiencePlainteId) {
                 $audienceId  = (int) $opt['audience_id'];
                 $hearingDate = $opt['hearing_date'];
@@ -189,6 +215,10 @@ class Verdicts extends \App\Controllers\BaseController
 
     private function serveReport(int $id, bool $download)
     {
+        if (! $this->access->canAccessVerdict($id)) {
+            return redirect()->back()->with('error', lang('Backoffice.vrd_err_not_found'));
+        }
+
         $details = $this->service->details($id);
         if (! $details) {
             return redirect()->back()->with('error', lang('Backoffice.vrd_err_not_found'));

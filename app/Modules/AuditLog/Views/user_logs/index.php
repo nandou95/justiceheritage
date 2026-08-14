@@ -153,13 +153,14 @@
     <div class="bo-table-toolbar">
         <label class="bo-table-search">
             <i class="bi bi-search" aria-hidden="true"></i>
-            <input type="search" class="form-control" id="logs-u-table-search" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" aria-label="<?= esc(lang('Backoffice.search_placeholder')) ?>">
+            <input type="search" class="form-control" name="q" id="logs-u-table-search" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" aria-label="<?= esc(lang('Backoffice.search_placeholder')) ?>" autocomplete="off">
         </label>
         <?= view('Modules\AuditLog\Views\partials\export_toolbar', ['tableId' => 'logs-u-table', 'filename' => 'user-system-logs']) ?>
     </div>
 
-    <div class="table-responsive bo-table-wrap">
-        <table class="table table-hover bo-table jh-datatable w-100" id="logs-u-table" data-page-length="10" data-order-col="0" data-order-dir="desc" data-dom="lrtip">
+    <div class="bo-table-wrap">
+        <div class="table-responsive">
+        <table class="table table-hover bo-table jh-datatable w-100" id="logs-u-table" data-server-page="1" data-page-length="10" data-order-col="0" data-order-dir="desc" data-dom="t">
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.logs_col_datetime')) ?></th>
@@ -202,6 +203,8 @@
         <?php if (! $items): ?>
             <p class="bo-empty-hint"><?= esc(lang('Backoffice.logs_empty')) ?></p>
         <?php endif; ?>
+        </div>
+        <?= view('partials/bo_pager', ['pager' => $pager ?? []]) ?>
     </div>
 </section>
 

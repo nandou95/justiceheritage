@@ -3652,3 +3652,63 @@ tr.is-appeal-selected td {
 .jh-portal-panel .alert {
   border-radius: 0.75rem;
 }
+
+.jh-self-plaintiff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.jh-self-plaintiff-name {
+  font-weight: 600;
+  color: #16382c;
+}
+
+.jh-self-plaintiff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #e7f4ee;
+  color: #176b4f;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.jh-portal-panel .bo-filters {
+  margin-bottom: 1rem;
+}
+
+.jh-portal-panel .bo-table-toolbar {
+  margin-bottom: 0.75rem;
+}
+
+.jh-new-hero > .btn {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  align-self: center;
+}
+
+.bo-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 0.15rem 0.15rem;
+}
+
+.bo-pager-meta {
+  margin: 0;
+  color: #5b6573;
+  font-size: 0.9rem;
+}
+
+.bo-pager-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}

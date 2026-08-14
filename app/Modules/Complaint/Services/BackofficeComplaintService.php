@@ -2,8 +2,10 @@
 
 namespace Modules\Complaint\Services;
 
+use App\Libraries\ListPager;
 use CodeIgniter\HTTP\Files\UploadedFile;
 use Modules\Administration\Models\AuditLogModel;
+use Modules\AuditLog\Models\AuditLogPersonneModel;
 use Modules\Complaint\Models\ConfigurationEtapePlainteModel;
 use Modules\Complaint\Models\DocumentPlainteModel;
 use Modules\Complaint\Models\EtapePlainteModel;
@@ -16,6 +18,7 @@ use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
 use Modules\CourtJurisdiction\Models\JuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
+use Modules\Notification\Models\NotificationPersonneModel;
 use Modules\People\Models\PersonneModel;
 
 class BackofficeComplaintService
@@ -42,6 +45,8 @@ class BackofficeComplaintService
     private AuditLogModel $audit;
     private ConfigurationEtapePlainteModel $stageConfig;
     private HistoriquePlainteModel $history;
+    private AuditLogPersonneModel $personAudit;
+    private NotificationPersonneModel $personNotifications;
 
     public function __construct()
     {
@@ -59,30 +64,33 @@ class BackofficeComplaintService
         $this->audit       = new AuditLogModel();
         $this->stageConfig = new ConfigurationEtapePlainteModel();
         $this->history     = new HistoriquePlainteModel();
+        $this->personAudit = new AuditLogPersonneModel();
+        $this->personNotifications = new NotificationPersonneModel();
     }
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->plaintes->listForBackoffice([
+            $page = $this->plaintes->listForBackoffice([
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'juridiction_id'        => ! empty($query['juridiction_id']) ? (int) $query['juridiction_id'] : null,
                 'statut_plainte_id'     => ! empty($query['statut_plainte_id']) ? (int) $query['statut_plainte_id'] : null,
                 'date_depot'            => ! empty($query['date_depot']) ? (string) $query['date_depot'] : null,
+                'personne_id'           => ! empty($query['personne_id']) ? (int) $query['personne_id'] : null,
             ]);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list complaints: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             $level = $row['desc_niveau_juridiction'] ?? '';
             $court = $row['nom_juridiction'] ?? '';
 
@@ -97,7 +105,7 @@ class BackofficeComplaintService
                 'stage'        => $row['description_etape_plainte'] ?? '—',
                 'status'       => $row['description_statut_plainte'] ?? '—',
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -142,13 +150,33 @@ class BackofficeComplaintService
         ];
     }
 
+    public function personneCanAccess(int $plainteId, int $personneId): bool
+    {
+        return $this->roles->isPersonneLinked($plainteId, $personneId);
+    }
+
+    /**
+     * Portal details: returns null when the person is not a party on the complaint.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function detailsForPortal(int $id, int $personneId): ?array
+    {
+        if (! $this->personneCanAccess($id, $personneId)) {
+            return null;
+        }
+
+        return $this->details($id);
+    }
+
     /**
      * @param array<string, mixed> $input
      * @param array<string, list<UploadedFile|null>> $filesByType
      * @param array{source?:string,personne_id?:int|null} $context
+     * @param array<int, UploadedFile|null> $parcelFiles
      * @return array{ok:bool,errors?:list<string>,id?:int,numero?:string}
      */
-    public function create(array $input, array $filesByType = [], array $context = []): array
+    public function create(array $input, array $filesByType = [], array $context = [], array $parcelFiles = []): array
     {
         $source     = ($context['source'] ?? 'backoffice') === 'portal' ? 'portal' : 'backoffice';
         $fromPortal = $source === 'portal';
@@ -175,40 +203,73 @@ class BackofficeComplaintService
             return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_stage_config')]];
         }
 
-        if (! $this->statuses->find($statusId)) {
+        $status = $this->statuses->find($statusId);
+        $stage  = $this->stages->find($stageId);
+        if (! $status || ! $stage) {
             return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_defaults')]];
         }
 
         $actorUserId = $fromPortal ? null : $this->actorId();
-
-        $data = [
-            'numero_dossier'         => $this->plaintes->nextCaseNumber(),
-            'objet'                  => trim((string) $input['objet']),
-            'description'            => trim((string) $input['description']),
-            'niveau_juridiction_id'  => $niveauId,
-            'juridiction_id'         => (int) $input['juridiction_id'],
-            'statut_plainte_id'      => $statusId,
-            'etape_plainte_id'       => $stageId,
-            'date_depot'             => date('Y-m-d'),
-            'enregistre_par'         => $actorUserId,
-            'est_cree_par_plaigant'  => $fromPortal,
-            'is_recours'             => false,
-            'created_at'             => date('Y-m-d H:i:s'),
-            'updated_at'             => date('Y-m-d H:i:s'),
-        ];
+        $effectiveUserId = $actorUserId ?? $this->portalSystemUserId((int) $input['juridiction_id']);
+        $plaintiffIds = $this->ids($input['complainant_ids'] ?? []);
+        $primaryPlaintiffId = $fromPortal ? $personneId : (int) ($plaintiffIds[0] ?? 0);
+        if ($effectiveUserId < 1 || $primaryPlaintiffId < 1) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_save')]];
+        }
 
         $db = db_connect();
-        $db->transStart();
+        if (! $db->transBegin()) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_save')]];
+        }
+        $db->transException(true);
+
         $storedFiles = [];
+        $storedParcelFiles = [];
+        $data = [];
+        $id = null;
 
         try {
+            $now = date('Y-m-d H:i:s');
+            $data = [
+                'numero_dossier'         => $this->plaintes->nextCaseNumber(
+                    (int) $input['juridiction_id'],
+                    (int) $input['commune_id']
+                ),
+                'objet'                  => trim((string) $input['objet']),
+                'description'            => trim((string) $input['description']),
+                'niveau_juridiction_id'  => $niveauId,
+                'juridiction_id'         => (int) $input['juridiction_id'],
+                'statut_plainte_id'      => $statusId,
+                'etape_plainte_id'       => $stageId,
+                'date_depot'             => date('Y-m-d'),
+                'enregistre_par'         => $effectiveUserId,
+                'est_cree_par_plaigant'  => $fromPortal,
+                'is_recours'             => false,
+                'type_plainte_id'        => 1,
+                'created_at'             => $now,
+                'updated_at'             => $now,
+            ];
+
             $id = $this->plaintes->insert($data, true);
             if (! $id) {
                 throw new \RuntimeException('plainte insert failed');
             }
-            $this->syncParties((int) $id, $input, $actorUserId);
-            $this->syncParcels((int) $id, $input);
-            $storedFiles = $this->storeDocuments((int) $id, $niveauId, $filesByType);
+
+            $primaryPlaintiffRoleId = $this->syncParties(
+                (int) $id,
+                $input,
+                $effectiveUserId,
+                $primaryPlaintiffId
+            );
+            $this->syncParcels((int) $id, $input, $parcelFiles, $storedParcelFiles);
+            $this->storeDocuments(
+                (int) $id,
+                $niveauId,
+                $filesByType,
+                $storedFiles,
+                $effectiveUserId,
+                $primaryPlaintiffRoleId
+            );
 
             if (! $this->history->recordEvent([
                 'plainte_id'              => (int) $id,
@@ -216,27 +277,39 @@ class BackofficeComplaintService
                 'etape_plainte_action_id' => self::FILING_ACTION_ID,
                 'statut_plainte_id'       => self::FILING_STATUS_ID,
                 'is_utilisateur'          => ! $fromPortal,
-                'utilisateur_id'          => $fromPortal ? null : $actorUserId,
-                'personne_id'             => $fromPortal ? ($personneId > 0 ? $personneId : null) : null,
+                'utilisateur_id'          => $effectiveUserId,
+                'personne_id'             => $primaryPlaintiffId,
             ])) {
                 throw new \RuntimeException('historique_plainte insert failed');
             }
 
-            $db->transComplete();
+            if ($fromPortal) {
+                $this->recordPortalAudit($personneId, (int) $id, $data);
+                $this->insertPortalSuccessNotification(
+                    $personneId,
+                    (int) $id,
+                    (string) $data['numero_dossier'],
+                    (string) $data['objet'],
+                    (string) ($status['description_statut_plainte'] ?? ''),
+                    (string) ($stage['description_etape_plainte'] ?? ''),
+                    $now
+                );
+            }
+
+            if ($db->transStatus() === false || ! $db->transCommit()) {
+                throw new \RuntimeException('complaint transaction commit failed');
+            }
         } catch (\Throwable $e) {
-            $db->transRollback();
+            if ($db->transDepth > 0) {
+                $db->transRollback();
+            }
             foreach ($storedFiles as $path) {
+                $this->deleteFile($path);
+            }
+            foreach ($storedParcelFiles as $path) {
                 $this->deleteFile($path);
             }
             log_message('error', 'Failed to create complaint: {message}', ['message' => $e->getMessage()]);
-
-            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_save')]];
-        }
-
-        if ($db->transStatus() === false) {
-            foreach ($storedFiles as $path) {
-                $this->deleteFile($path);
-            }
 
             return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_save')]];
         }
@@ -255,9 +328,10 @@ class BackofficeComplaintService
     /**
      * @param array<string, mixed> $input
      * @param array<string, list<UploadedFile|null>> $filesByType
+     * @param array<int, UploadedFile|null> $parcelFiles
      * @return array{ok:bool,errors?:list<string>}
      */
-    public function update(int $id, array $input, array $filesByType = []): array
+    public function update(int $id, array $input, array $filesByType = [], array $parcelFiles = []): array
     {
         $existing = $this->plaintes->find($id);
         if (! $existing) {
@@ -281,18 +355,35 @@ class BackofficeComplaintService
         $db = db_connect();
         $db->transStart();
         $storedFiles = [];
+        $storedParcelFiles = [];
 
         try {
             $this->plaintes->update($id, $data);
             $this->roles->deleteByPlainte($id);
-            $this->syncParties($id, $input, $this->actorId());
+            $primaryPlaintiffId = (int) ($this->ids($input['complainant_ids'] ?? [])[0] ?? 0);
+            $primaryPlaintiffRoleId = $this->syncParties(
+                $id,
+                $input,
+                $this->actorId(),
+                $primaryPlaintiffId
+            );
             $this->parcelles->deleteByPlainte($id);
-            $this->syncParcels($id, $input);
-            $storedFiles = $this->storeDocuments($id, $niveauId, $filesByType);
+            $this->syncParcels($id, $input, $parcelFiles, $storedParcelFiles);
+            $this->storeDocuments(
+                $id,
+                $niveauId,
+                $filesByType,
+                $storedFiles,
+                $this->actorId(),
+                $primaryPlaintiffRoleId
+            );
             $db->transComplete();
         } catch (\Throwable $e) {
             $db->transRollback();
             foreach ($storedFiles as $path) {
+                $this->deleteFile($path);
+            }
+            foreach ($storedParcelFiles as $path) {
                 $this->deleteFile($path);
             }
             log_message('error', 'Failed to update complaint: {message}', ['message' => $e->getMessage()]);
@@ -302,6 +393,9 @@ class BackofficeComplaintService
 
         if ($db->transStatus() === false) {
             foreach ($storedFiles as $path) {
+                $this->deleteFile($path);
+            }
+            foreach ($storedParcelFiles as $path) {
                 $this->deleteFile($path);
             }
 
@@ -356,11 +450,35 @@ class BackofficeComplaintService
             if ($defendants === []) {
                 $errors[] = lang('Backoffice.cmp_err_defendants');
             }
+        } else {
+            $complainants = $this->ids($input['complainant_ids'] ?? []);
+            $defendants   = $this->ids($input['defendant_ids'] ?? []);
+        }
+
+        if ($complainants !== [] && $defendants !== [] && array_intersect($complainants, $defendants) !== []) {
+            $errors[] = lang('Backoffice.cmp_err_party_overlap');
         }
 
         $parcels = $input['parcels'] ?? [];
         if (! is_array($parcels) || $parcels === []) {
             $errors[] = lang('Backoffice.cmp_err_parcels');
+        } else {
+            $validParcelCount = 0;
+            foreach ($parcels as $parcel) {
+                if (! is_array($parcel)) {
+                    continue;
+                }
+                if (
+                    trim((string) ($parcel['localisation_parcelle'] ?? '')) !== ''
+                    && (int) ($parcel['province_parcelle_id'] ?? 0) > 0
+                    && (int) ($parcel['commune_parcelle_id'] ?? 0) > 0
+                ) {
+                    $validParcelCount++;
+                }
+            }
+            if ($validParcelCount === 0) {
+                $errors[] = lang('Backoffice.cmp_err_parcels');
+            }
         }
 
         if ($requireMandatoryDocs && $niveauId > 0) {
@@ -389,8 +507,12 @@ class BackofficeComplaintService
     /**
      * @param array<string, mixed> $input
      */
-    private function syncParties(int $plainteId, array $input, ?int $utilisateurId = null): void
-    {
+    private function syncParties(
+        int $plainteId,
+        array $input,
+        ?int $utilisateurId = null,
+        ?int $primaryPlaintiffId = null
+    ): int {
         $now = date('Y-m-d H:i:s');
         $map = [
             RolePersonneModel::ROLE_PLAIGNANT => $this->ids($input['complainant_ids'] ?? []),
@@ -401,12 +523,14 @@ class BackofficeComplaintService
             $map[$witnessId] = $this->ids($input['witness_ids'] ?? []);
         }
 
+        $plaintiffCount = 0;
+        $primaryPlaintiffRoleId = 0;
         foreach ($map as $roleId => $personneIds) {
             foreach (array_values(array_unique($personneIds)) as $personneId) {
                 if (! $this->people->find($personneId)) {
-                    continue;
+                    throw new \RuntimeException('Complaint party does not exist.');
                 }
-                $this->roles->insert([
+                $linkId = $this->roles->insert([
                     'plainte_id'       => $plainteId,
                     'personne_id'      => $personneId,
                     'role_personne_id' => $roleId,
@@ -414,22 +538,48 @@ class BackofficeComplaintService
                     'utilisateur_id'   => $utilisateurId,
                     'date_ajout'       => $now,
                     'created_at'       => $now,
-                ]);
+                ], true);
+                if (! $linkId) {
+                    throw new \RuntimeException('Complaint party insert failed.');
+                }
+                if ((int) $roleId === RolePersonneModel::ROLE_PLAIGNANT) {
+                    $plaintiffCount++;
+                    if (
+                        $primaryPlaintiffRoleId < 1
+                        || ($primaryPlaintiffId !== null && $personneId === $primaryPlaintiffId)
+                    ) {
+                        $primaryPlaintiffRoleId = (int) $linkId;
+                    }
+                }
             }
         }
+
+        if ($plaintiffCount < 1 || $primaryPlaintiffRoleId < 1) {
+            throw new \RuntimeException('Complaint requires at least one plaintiff.');
+        }
+
+        return $primaryPlaintiffRoleId;
     }
 
     /**
      * @param array<string, mixed> $input
+     * @param array<int, UploadedFile|null> $parcelFiles
+     * @param list<string> $stored
      */
-    private function syncParcels(int $plainteId, array $input): void
+    private function syncParcels(
+        int $plainteId,
+        array $input,
+        array $parcelFiles,
+        array &$stored
+    ): void
     {
         $parcels = $input['parcels'] ?? [];
         if (! is_array($parcels)) {
-            return;
+            throw new \RuntimeException('Complaint parcels payload is invalid.');
         }
 
-        foreach ($parcels as $parcel) {
+        $inserted = 0;
+        foreach (array_values($parcels) as $index => $parcel) {
             if (! is_array($parcel)) {
                 continue;
             }
@@ -439,7 +589,21 @@ class BackofficeComplaintService
             if ($localisation === '' || $provinceId < 1 || $communeId < 1) {
                 continue;
             }
-            $this->parcelles->insert([
+
+            $uploadPath = trim((string) ($parcel['existing_upload_titre_foncier'] ?? ''));
+            $file       = $parcelFiles[$index] ?? null;
+            if ($file instanceof UploadedFile && $file->isValid() && ! $file->hasMoved()) {
+                $storedPath = $this->storeParcelTitle($file);
+                if ($storedPath === null) {
+                    throw new \RuntimeException('Complaint parcel title storage failed.');
+                }
+                $uploadPath = $storedPath;
+                $stored[]   = $storedPath;
+            } elseif ($file instanceof UploadedFile && $file->getError() !== UPLOAD_ERR_NO_FILE) {
+                throw new \RuntimeException('Complaint parcel title upload is invalid.');
+            }
+
+            $parcelId = $this->parcelles->insert([
                 'plainte_id'                => $plainteId,
                 'localisation_parcelle'     => $localisation,
                 'superficie_maitre_carreau' => $parcel['superficie_maitre_carreau'] !== '' && $parcel['superficie_maitre_carreau'] !== null
@@ -449,56 +613,217 @@ class BackofficeComplaintService
                 'commune_parcelle_id'       => $communeId,
                 'zone_parcelle_id'          => ! empty($parcel['zone_parcelle_id']) ? (int) $parcel['zone_parcelle_id'] : null,
                 'colline_parcelle_id'       => ! empty($parcel['colline_parcelle_id']) ? (int) $parcel['colline_parcelle_id'] : null,
+                'upload_titre_foncier'      => $uploadPath,
                 'created_at'                => date('Y-m-d H:i:s'),
-            ]);
+            ], true);
+            if (! $parcelId) {
+                throw new \RuntimeException('Complaint parcel insert failed.');
+            }
+            $inserted++;
         }
+
+        if ($inserted < 1) {
+            throw new \RuntimeException('Complaint requires at least one parcel.');
+        }
+    }
+
+    private function storeParcelTitle(UploadedFile $file): ?string
+    {
+        $ext = strtolower((string) $file->getExtension());
+        if (! in_array($ext, self::DOC_EXTS, true) || $file->getSize() > self::DOC_MAX_KB * 1024) {
+            return null;
+        }
+
+        $dir = WRITEPATH . 'uploads' . DIRECTORY_SEPARATOR . 'complaints' . DIRECTORY_SEPARATOR . 'parcels';
+        if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
+            return null;
+        }
+
+        $name = $file->getRandomName();
+        if (! $file->move($dir, $name)) {
+            return null;
+        }
+
+        return 'uploads/complaints/parcels/' . $name;
     }
 
     /**
      * @param array<string, list<UploadedFile|null>> $filesByType
-     * @return list<string>
+     * @param list<string> $stored
      */
-    private function storeDocuments(int $plainteId, int $niveauId, array $filesByType): array
+    private function storeDocuments(
+        int $plainteId,
+        int $niveauId,
+        array $filesByType,
+        array &$stored,
+        ?int $deposeParUtilisateur,
+        int $plainteRolePersonneId
+    ): void
     {
-        $stored = [];
         foreach ($filesByType as $typeId => $files) {
             foreach ($files as $file) {
-                if (! $file instanceof UploadedFile || ! $file->isValid() || $file->hasMoved()) {
+                if (! $file instanceof UploadedFile) {
                     continue;
+                }
+                if (! $file->isValid() || $file->hasMoved()) {
+                    if ($file->getError() === UPLOAD_ERR_NO_FILE) {
+                        continue;
+                    }
+                    throw new \RuntimeException('Complaint document upload is invalid.');
                 }
                 $ext = strtolower((string) $file->getExtension());
                 if (! in_array($ext, self::DOC_EXTS, true) || $file->getSize() > self::DOC_MAX_KB * 1024) {
-                    continue;
+                    throw new \RuntimeException('Complaint document type or size is invalid.');
                 }
 
                 $dir = WRITEPATH . 'uploads' . DIRECTORY_SEPARATOR . 'complaints';
                 if (! is_dir($dir) && ! mkdir($dir, 0750, true) && ! is_dir($dir)) {
-                    continue;
+                    throw new \RuntimeException('Complaint document directory could not be created.');
                 }
                 $name = $file->getRandomName();
                 if (! $file->move($dir, $name)) {
-                    continue;
+                    throw new \RuntimeException('Complaint document storage failed.');
                 }
                 $relative = 'uploads/complaints/' . $name;
                 $stored[] = $relative;
                 $full     = $dir . DIRECTORY_SEPARATOR . $name;
 
-                $this->documents->insert([
+                $documentId = $this->documents->insert([
                     'plainte_id'              => $plainteId,
                     'type_document_id'        => (int) $typeId,
+                    'plainte_role_personne_id'=> $plainteRolePersonneId,
                     'nom_fichier'             => $file->getClientName() ?: $name,
                     'fichier_chemin_stockage' => $relative,
                     'taille_octets'           => is_file($full) ? filesize($full) : null,
                     'hash_sha256'             => is_file($full) ? hash_file('sha256', $full) : null,
                     'niveau_juridiction_id'   => $niveauId,
                     'date_depot'              => date('Y-m-d'),
-                    'depose_par_utilisateur'  => $this->actorId(),
+                    'depose_par_utilisateur'  => $deposeParUtilisateur,
                     'created_at'              => date('Y-m-d H:i:s'),
-                ]);
+                ], true);
+                if (! $documentId) {
+                    throw new \RuntimeException('Complaint document insert failed.');
+                }
             }
         }
+    }
 
-        return $stored;
+    /**
+     * Persist the portal audit in the same transaction as the complaint.
+     *
+     * @param array<string, mixed> $complaintData
+     */
+    private function recordPortalAudit(int $personneId, int $plainteId, array $complaintData): void
+    {
+        $request   = service('request');
+        $ip        = null;
+        $userAgent = null;
+        if ($request instanceof \CodeIgniter\HTTP\IncomingRequest) {
+            $ip        = $request->getIPAddress() ?: null;
+            $userAgent = substr((string) $request->getUserAgent(), 0, 500) ?: null;
+        }
+
+        $auditId = $this->personAudit->insert([
+            'personne_id'       => $personneId,
+            'action'            => 'CREATE',
+            'table_cible'       => 'plainte.plainte',
+            'enregistrement_id' => $plainteId,
+            'anciennes_valeurs' => null,
+            'nouvelles_valeurs' => json_encode($complaintData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'adresse_ip'        => $ip,
+            'user_agent'        => $userAgent,
+            'created_at'        => date('Y-m-d H:i:s'),
+        ], true);
+
+        if (! $auditId) {
+            throw new \RuntimeException('Portal complaint audit insert failed.');
+        }
+    }
+
+    /**
+     * French confirmation stored for the plaintiff in the same transaction.
+     */
+    private function insertPortalSuccessNotification(
+        int $personneId,
+        int $plainteId,
+        string $numero,
+        string $objet,
+        string $status,
+        string $stage,
+        string $registeredAt
+    ): void {
+        $db = db_connect();
+
+        // Prefer an in-app channel when the administrator has enabled one,
+        // otherwise fall back to any active channel (e-mail today).
+        $channel = $db->query(
+            <<<'SQL'
+                SELECT canal_notification_id
+                FROM notification.canal_notification
+                ORDER BY CASE
+                    WHEN COALESCE(is_active, TRUE) = TRUE
+                         AND LOWER(description_canal_notification) ~ '(plateforme|application|interne|in.?app)' THEN 0
+                    WHEN COALESCE(is_active, TRUE) = TRUE THEN 1
+                    ELSE 2
+                END,
+                canal_notification_id
+                LIMIT 1
+            SQL
+        )->getRowArray();
+
+        $notificationStatus = $db->query(
+            <<<'SQL'
+                SELECT statut_notification_id
+                FROM notification.statut_notification
+                ORDER BY CASE
+                    WHEN LOWER(description_statut_notification) ~
+                         '(non.?lu|nouveau|new|pending|attente)' THEN 0
+                    WHEN LOWER(description_statut_notification) ~
+                         '(envoy|sent)' THEN 1
+                    ELSE 2
+                END,
+                statut_notification_id
+                LIMIT 1
+            SQL
+        )->getRowArray();
+
+        $channelId = (int) ($channel['canal_notification_id'] ?? 0);
+        $statusId  = (int) ($notificationStatus['statut_notification_id'] ?? 0);
+        if ($channelId < 1 || $statusId < 1) {
+            throw new \RuntimeException('Portal notification configuration is missing.');
+        }
+
+        $date  = date('d/m/Y à H:i', strtotime($registeredAt) ?: time());
+        $lines = [
+            sprintf('Votre plainte a été enregistrée avec succès le %s.', $date),
+            'Numéro de dossier : ' . $numero . '.',
+        ];
+        if ($objet !== '') {
+            $lines[] = 'Objet : ' . $objet . '.';
+        }
+        if ($stage !== '') {
+            $lines[] = 'Étape en cours : ' . $stage . '.';
+        }
+        if ($status !== '') {
+            $lines[] = 'Statut : ' . $status . '.';
+        }
+        $lines[] = 'Vous serez informé(e) de l’évolution de votre dossier.';
+
+        $notificationId = $this->personNotifications->insert([
+            'personne_id'            => $personneId,
+            'canal_notification_id'  => $channelId,
+            'sujet'                  => 'Plainte ' . $numero . ' enregistrée avec succès',
+            'corps'                  => implode("\n", $lines),
+            'plainte_id'             => $plainteId,
+            'statut_notification_id' => $statusId,
+            'envoye_le'              => $registeredAt,
+            'lu_le'                  => null,
+            'created_at'             => $registeredAt,
+        ], true);
+
+        if (! $notificationId) {
+            throw new \RuntimeException('Portal success notification insert failed.');
+        }
     }
 
     /**
@@ -542,5 +867,26 @@ class BackofficeComplaintService
         $id = session('backoffice_user_id');
 
         return $id ? (int) $id : null;
+    }
+
+    /**
+     * Legacy complaint tables require a back-office utilisateur_id even when
+     * the real actor is a portal person. Prefer a user assigned to the selected
+     * court and fall back to the configured system administrator.
+     */
+    private function portalSystemUserId(int $juridictionId): int
+    {
+        $row = db_connect()->query(
+            <<<'SQL'
+                SELECT utilisateur_id
+                FROM administration.utilisateur
+                ORDER BY CASE WHEN juridiction_id = ? THEN 0 ELSE 1 END,
+                         utilisateur_id
+                LIMIT 1
+            SQL,
+            [$juridictionId]
+        )->getRowArray();
+
+        return (int) ($row['utilisateur_id'] ?? 0);
     }
 }

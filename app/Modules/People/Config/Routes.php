@@ -8,6 +8,7 @@ use CodeIgniter\Router\RouteCollection;
  * @var RouteCollection $routes
  */
 $routes->group('backoffice', ['namespace' => 'Modules\\People\\Controllers'], static function ($routes) {
+    $routes->get('api/people', 'People::options');
     $routes->get('people', 'People::index');
     $routes->get('people/create', 'People::create');
     $routes->post('people', 'People::store');

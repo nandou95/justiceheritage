@@ -2,6 +2,7 @@
 
 namespace Modules\Transfer\Controllers;
 
+use App\Libraries\JurisdictionAccess;
 use Modules\Administration\Models\JuridictionModel;
 use Modules\Administration\Models\NiveauJuridictionModel;
 use Modules\CourtJurisdiction\Models\CommuneModel;
@@ -12,10 +13,12 @@ use Modules\Transfer\Services\BackofficeTransferService;
 class Transfers extends \App\Controllers\BaseController
 {
     private BackofficeTransferService $service;
+    private JurisdictionAccess $access;
 
     public function __construct()
     {
         $this->service = new BackofficeTransferService();
+        $this->access  = new JurisdictionAccess();
     }
 
     public function index()
@@ -40,20 +43,23 @@ class Transfers extends \App\Controllers\BaseController
         $dstNiveau   = (int) ($filters['niveau_juridiction_dest_id'] ?? 0);
         $courts      = new JuridictionModel();
 
+        $listing     = $this->service->list($filters);
+
         return view('Modules\Transfer\Views\transfers\index', [
             'title'           => lang('Backoffice.trf_title'),
             'active'          => 'case-transfers-list',
-            'items'           => $this->service->list($filters),
+            'items'           => $listing['items'],
+            'pager'           => $listing,
             'filters'         => $filters,
             'levels'          => (new NiveauJuridictionModel())->options(),
             'provinces'       => (new ProvinceModel())->options(),
             'sourceCommunes'  => $srcProvince ? (new CommuneModel())->optionsByProvince($srcProvince) : [],
             'destCommunes'    => $dstProvince ? (new CommuneModel())->optionsByProvince($dstProvince) : [],
-            'sourceCourts'    => $courts->options([
+            'sourceCourts'    => $this->access->scopeJurisdictionOptions($courts->options([
                 'niveau_juridiction_id' => $srcNiveau ?: null,
                 'province_id'           => $srcProvince ?: null,
                 'commune_id'            => ! empty($filters['commune_source_id']) ? (int) $filters['commune_source_id'] : null,
-            ]),
+            ])),
             'destCourts'      => $courts->options([
                 'niveau_juridiction_id' => $dstNiveau ?: null,
                 'province_id'           => $dstProvince ?: null,
@@ -107,11 +113,11 @@ class Transfers extends \App\Controllers\BaseController
             'provinces'       => (new ProvinceModel())->options(),
             'sourceCommunes'  => $sourceProvince ? (new CommuneModel())->optionsByProvince($sourceProvince) : [],
             'destCommunes'    => $destProvince ? (new CommuneModel())->optionsByProvince($destProvince) : [],
-            'sourceCourts'    => $courts->options([
+            'sourceCourts'    => $this->access->scopeJurisdictionOptions($courts->options([
                 'niveau_juridiction_id' => $sourceNiveau ?: null,
                 'province_id'           => $sourceProvince ?: null,
                 'commune_id'            => $sourceCommune ?: null,
-            ]),
+            ])),
             'destCourts'      => $destCourts,
             'complaints'      => $complaints,
             'nextNiveauId'    => $destNiveau,
@@ -121,6 +127,10 @@ class Transfers extends \App\Controllers\BaseController
 
     public function store()
     {
+        if (! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_source_id'))) {
+            return redirect()->back()->withInput()->with('error', lang('Backoffice.login_err_unauthorized_access'));
+        }
+
         $result = $this->service->create($this->request->getPost());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.trf_err_save')]);
@@ -133,6 +143,10 @@ class Transfers extends \App\Controllers\BaseController
 
     public function show(int $id)
     {
+        if (! $this->access->canAccessTransfer($id)) {
+            return redirect()->to(site_url('backoffice/transfers'))->with('error', lang('Backoffice.trf_err_not_found'));
+        }
+
         $record = $this->service->details($id);
         if (! $record) {
             return redirect()->to(site_url('backoffice/transfers'))->with('error', lang('Backoffice.trf_err_not_found'));
@@ -148,6 +162,10 @@ class Transfers extends \App\Controllers\BaseController
 
     public function process(int $id)
     {
+        if (! $this->access->canAccessTransfer($id)) {
+            return redirect()->to(site_url('backoffice/transfers'))->with('error', lang('Backoffice.trf_err_not_found'));
+        }
+
         $record = $this->service->details($id);
         if (! $record) {
             return redirect()->to(site_url('backoffice/transfers'))->with('error', lang('Backoffice.trf_err_not_found'));
@@ -163,6 +181,10 @@ class Transfers extends \App\Controllers\BaseController
 
     public function receive(int $id)
     {
+        if (! $this->access->canReceiveTransfer($id)) {
+            return redirect()->to(site_url('backoffice/transfers'))->with('error', lang('Backoffice.trf_err_not_found'));
+        }
+
         $result = $this->service->receive($id);
         if (! ($result['ok'] ?? false)) {
             return redirect()
@@ -178,6 +200,9 @@ class Transfers extends \App\Controllers\BaseController
     public function eligibleComplaints()
     {
         $courtId = (int) $this->request->getGet('juridiction_id');
+        if (! $this->access->canAccessJurisdiction($courtId)) {
+            return $this->response->setStatusCode(403)->setJSON(['options' => []]);
+        }
 
         return $this->response->setJSON([
             'options' => $this->service->eligibleComplaints($courtId),
@@ -187,6 +212,9 @@ class Transfers extends \App\Controllers\BaseController
     public function destinationCourts()
     {
         $sourceId = (int) $this->request->getGet('juridiction_source_id');
+        if (! $this->access->canAccessJurisdiction($sourceId)) {
+            return $this->response->setStatusCode(403)->setJSON(['options' => []]);
+        }
         $pack     = $this->service->destinationCourtsFor($sourceId, [
             'province_id' => $this->request->getGet('province_id') ?: null,
             'commune_id'  => $this->request->getGet('commune_id') ?: null,
@@ -207,6 +235,10 @@ class Transfers extends \App\Controllers\BaseController
 
     private function serveDocument(int $documentId, bool $download)
     {
+        if (! $this->access->canAccessComplaintDocument($documentId)) {
+            return redirect()->back()->with('error', lang('Backoffice.trf_err_doc_missing'));
+        }
+
         $doc = (new \Modules\Complaint\Models\DocumentPlainteModel())->find($documentId);
         if (! $doc || empty($doc['fichier_chemin_stockage'])) {
             return redirect()->back()->with('error', lang('Backoffice.trf_err_doc_missing'));

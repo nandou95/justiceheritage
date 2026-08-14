@@ -41,10 +41,13 @@ class UserLogs extends \App\Controllers\BaseController
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing    = $this->logs->listUserLogs($filters);
+
         return view('Modules\AuditLog\Views\user_logs\index', [
             'title'         => lang('Backoffice.logs_user_title'),
             'active'        => 'logs-users',
-            'items'         => $this->logs->listUserLogs($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],

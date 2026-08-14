@@ -1,0 +1,1 @@
+{"version":2,"defects":{"ExampleDatabaseTest::testModelFindAll":8,"ExampleDatabaseTest::testSoftDeleteLeavesRow":8},"times":{"ExampleSessionTest::testSessionSimple":1.732,"HealthTest::testIsDefinedAppPath":0.331,"HealthTest::testBaseUrlHasBeenSet":16.034}}

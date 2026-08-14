@@ -3,9 +3,11 @@
 namespace Modules\Complainant\Controllers;
 
 use App\Controllers\BaseController;
+use App\Libraries\ComplaintFileAccess;
 use CodeIgniter\HTTP\ResponseInterface;
 use Modules\Appeals\Services\AppealService;
 use Modules\Complainant\Services\CaseOverviewService;
+use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
 use Modules\Complaint\Services\BackofficeComplaintService;
 use Modules\Complaint\Services\ComplaintService;
@@ -26,23 +28,29 @@ class Portal extends BaseController
 
     public function index(): string
     {
-        $complaintService     = new ComplaintService();
-        $communalComplaints   = $complaintService->listCommunalComplaints();
-        $provincialComplaints = $complaintService->listProvincialComplaints();
-        $regionalComplaints   = $complaintService->listRegionalComplaints();
-        $ministryComplaints   = $complaintService->listMinistryComplaints();
-        $cases                = $this->overview->sampleCases();
-        $byLevel              = [
+        $complaintService = new ComplaintService();
+        $personneId       = $this->portalPersonneId();
+        $widgetPager      = \App\Libraries\ListPager::firstPage(10);
+        $communal         = $complaintService->listCommunalComplaints($personneId, $widgetPager);
+        $provincial       = $complaintService->listProvincialComplaints($personneId, $widgetPager);
+        $regional         = $complaintService->listRegionalComplaints($personneId, $widgetPager);
+        $ministry         = $complaintService->listMinistryComplaints($personneId, $widgetPager);
+        $cases            = $this->overview->sampleCases();
+        $byLevel          = [
             'communal'   => [],
             'provincial' => [],
             'regional'   => [],
         ];
 
-        $stats               = $this->overview->dashboardStats($cases);
-        $stats['communal']   = count($communalComplaints);
-        $stats['provincial'] = count($provincialComplaints);
-        $stats['regional']   = count($regionalComplaints);
-        $stats['ministry']   = count($ministryComplaints);
+        $statsC = $complaintService->statsForJurisdictionLevel(1, $personneId);
+        $statsP = $complaintService->statsForJurisdictionLevel(2, $personneId);
+        $statsR = $complaintService->statsForJurisdictionLevel(3, $personneId);
+        $statsM = $complaintService->statsForJurisdictionLevel(4, $personneId);
+        $stats  = $this->overview->dashboardStats($cases);
+        $stats['communal']   = $statsC['total'];
+        $stats['provincial'] = $statsP['total'];
+        $stats['regional']   = $statsR['total'];
+        $stats['ministry']   = $statsM['total'];
         $stats['total']      = $stats['communal'] + $stats['provincial'] + $stats['regional'] + $stats['ministry'];
 
         return view('Modules\Complainant\Views\dashboard', [
@@ -51,10 +59,10 @@ class Portal extends BaseController
             'user'                 => $this->overview->user(),
             'cases'                => $cases,
             'casesByLevel'         => $byLevel,
-            'communalComplaints'   => $communalComplaints,
-            'provincialComplaints' => $provincialComplaints,
-            'regionalComplaints'   => $regionalComplaints,
-            'ministryComplaints'   => $ministryComplaints,
+            'communalComplaints'   => $communal['items'],
+            'provincialComplaints' => $provincial['items'],
+            'regionalComplaints'   => $regional['items'],
+            'ministryComplaints'   => $ministry['items'],
             'stats'                => $stats,
             'activity'             => $this->overview->recentActivities($cases),
             'activeCase'           => $cases[0] ?? null,
@@ -64,14 +72,51 @@ class Portal extends BaseController
 
     public function complaints(): string
     {
-        $complaintService = new ComplaintService();
+        $personneId = $this->portalPersonneId();
+        $filters    = [
+            'province_id'           => $this->request->getGet('province_id'),
+            'commune_id'            => $this->request->getGet('commune_id'),
+            'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
+            'juridiction_id'        => $this->request->getGet('juridiction_id'),
+            'statut_plainte_id'     => $this->request->getGet('statut_plainte_id'),
+            'date_depot'            => $this->request->getGet('date_depot'),
+            'personne_id'           => $personneId,
+        ];
+
+        $provinceId = (int) ($filters['province_id'] ?? 0);
+        $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
+        $listing    = $personneId > 0
+            ? (new BackofficeComplaintService())->list($filters)
+            : \App\Libraries\ListPager::empty();
+        $items      = $listing['items'];
+        $listStats  = ['total' => 0, 'pending' => 0, 'in_progress' => 0, 'resolved' => 0];
+        if ($personneId > 0) {
+            $svc = new ComplaintService();
+            foreach ([1, 2, 3, 4] as $level) {
+                $levelStats = $svc->statsForJurisdictionLevel($level, $personneId);
+                foreach ($listStats as $key => $_) {
+                    $listStats[$key] += $levelStats[$key];
+                }
+            }
+        }
 
         return view('Modules\Complainant\Views\complaints', [
-            'title'      => lang('Portal.list_title'),
-            'active'     => 'complaints',
-            'user'       => $this->overview->user(),
-            'complaints' => $complaintService->listCommunalComplaints(),
-            'listStats'  => $complaintService->statsForJurisdictionLevel(1),
+            'title'         => lang('Portal.list_title'),
+            'active'        => 'complaints',
+            'user'          => $this->overview->user(),
+            'items'         => $items,
+            'pager'         => $listing,
+            'listStats'     => $listStats,
+            'filters'       => $filters,
+            'provinces'     => (new ProvinceModel())->options(),
+            'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
+            'levels'        => (new NiveauJuridictionModel())->options(),
+            'jurisdictions' => (new JuridictionModel())->options([
+                'niveau_juridiction_id' => $niveauId ?: null,
+                'province_id'           => $provinceId ?: null,
+                'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
+            ]),
+            'statuses' => (new StatutPlainteModel())->options($niveauId > 0 ? $niveauId : null, false),
         ]);
     }
 
@@ -92,7 +137,8 @@ class Portal extends BaseController
                 [
                     'source'      => 'portal',
                     'personne_id' => $personneId,
-                ]
+                ],
+                $this->collectParcelFiles()
             );
 
             if (! ($result['ok'] ?? false)) {
@@ -120,8 +166,12 @@ class Portal extends BaseController
         $communeId  = (int) (old('commune_id') ?: 0);
         $niveauId   = (int) (old('niveau_juridiction_id') ?: 0);
 
-        $people = (new PersonneModel())->options();
-        // Creator is always a complainant; keep them out of the optional co-plaintiff picker.
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_merge(
+            (array) (old('complainant_ids') ?: []),
+            (array) (old('defendant_ids') ?: []),
+            (array) (old('witness_ids') ?: [])
+        )))));
+        $people = (new PersonneModel())->optionsForForm($ids);
         $peopleForParties = array_values(array_filter(
             $people,
             static fn (array $opt): bool => (int) $opt['id'] !== $personneId
@@ -177,6 +227,19 @@ class Portal extends BaseController
         return $this->response->setJSON(['ok' => true, 'options' => $options]);
     }
 
+    public function peopleOptions(): ResponseInterface
+    {
+        $q        = trim((string) $this->request->getGet('q'));
+        $exclude  = $this->portalPersonneId();
+        $model    = new PersonneModel();
+        $options  = array_values(array_filter(
+            $model->searchOptions($q, 30),
+            static fn (array $opt): bool => (int) $opt['id'] !== $exclude
+        ));
+
+        return $this->response->setJSON(['ok' => true, 'options' => $options]);
+    }
+
     public function documentTypes(): ResponseInterface
     {
         $niveauId = (int) ($this->request->getGet('niveau_juridiction_id') ?? 0);
@@ -184,6 +247,18 @@ class Portal extends BaseController
         return $this->response->setJSON([
             'ok'    => true,
             'types' => $niveauId ? (new TypeDocumentModel())->listByNiveau($niveauId, true) : [],
+        ]);
+    }
+
+    public function complaintStatusOptions(): ResponseInterface
+    {
+        $niveauId   = (int) ($this->request->getGet('niveau_juridiction_id') ?? 0);
+        $active     = $this->request->getGet('active');
+        $activeOnly = ! ($active === '0' || $active === 'false');
+
+        return $this->response->setJSON([
+            'ok'      => true,
+            'options' => (new StatutPlainteModel())->options($niveauId > 0 ? $niveauId : null, $activeOnly),
         ]);
     }
 
@@ -207,82 +282,99 @@ class Portal extends BaseController
         return $out;
     }
 
-    public function showComplaint(string $id)
+    /**
+     * @return array<int, \CodeIgniter\HTTP\Files\UploadedFile|null>
+     */
+    private function collectParcelFiles(): array
     {
-        $case = $this->overview->findCase($id);
-
-        if ($case === null) {
-            $service = new ComplaintService();
-            $court   = 'communal';
-            $row     = $service->findCommunalComplaint($id);
-
-            if ($row === null) {
-                $row = $service->findProvincialComplaint($id);
-                $court = 'provincial';
-            }
-
-            if ($row === null) {
-                $row = $service->findRegionalComplaint($id);
-                $court = 'regional';
-            }
-
-            if ($row === null) {
-                $row = $service->findMinistryComplaint($id);
-                $court = 'ministry';
-            }
-
-            if ($row === null) {
-                return redirect()->to('/portal/complaints');
-            }
-
-            $case = [
-                'id'           => $row['case_number'] !== '' ? $row['case_number'] : ('#' . $row['id']),
-                'subject'      => $row['subject'],
-                'summary'      => $row['description'],
-                'status'       => 'submitted',
-                'status_label' => $row['status'],
-                'filed'        => $row['submission_date'],
-                'updated'      => $row['created_at'],
-                'court'        => $court,
-                'court_label'  => $row['court_jurisdiction'],
-                'magistrate'   => '—',
-                'hearing'      => '',
-                'location'     => $row['court_jurisdiction'],
-                'respondents'  => [],
-                'documents'    => [],
-                'timeline'     => [
-                    [
-                        'label'   => $row['stage'] !== '' ? $row['stage'] : $row['status'],
-                        'date'    => $row['submission_date'],
-                        'note'    => $row['description'],
-                        'done'    => true,
-                        'current' => true,
-                    ],
-                ],
-            ];
+        $files   = $this->request->getFiles();
+        $parcels = $files['parcels'] ?? [];
+        if (! is_array($parcels)) {
+            return [];
         }
 
-        return view('Modules\Complainant\Views\complaint_show', [
+        $out = [];
+        foreach ($parcels as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $file = $row['upload_titre_foncier'] ?? null;
+            if ($file instanceof \CodeIgniter\HTTP\Files\UploadedFile) {
+                $out[(int) $index] = $file;
+            }
+        }
+
+        return $out;
+    }
+
+    public function showComplaint(int $id)
+    {
+        $personneId = $this->portalPersonneId();
+        if ($personneId < 1) {
+            return redirect()->to('portal/complaints')->with('error', lang('Portal.case_forbidden'));
+        }
+
+        $details = (new BackofficeComplaintService())->detailsForPortal($id, $personneId);
+        if ($details === null) {
+            return redirect()->to('portal/complaints')->with('error', lang('Portal.case_forbidden'));
+        }
+
+        return view('Modules\Complainant\Views\complaint_show', array_merge($details, [
             'title'  => lang('Portal.case_title'),
             'active' => 'complaints',
             'user'   => $this->overview->user(),
-            'case'   => $case,
-        ]);
+        ]));
+    }
+
+    public function complaintFile(int $complaintId, string $kind, int $resourceId, string $mode): ResponseInterface
+    {
+        $personneId = $this->portalPersonneId();
+        $complaints = new BackofficeComplaintService();
+        if ($personneId < 1 || ! $complaints->personneCanAccess($complaintId, $personneId)) {
+            return $this->response->setStatusCode(404)->setBody(lang('Portal.case_file_not_found'));
+        }
+
+        $file = (new ComplaintFileAccess())->resolve($complaintId, $kind, $resourceId);
+        if ($file === null || ! in_array($mode, ['view', 'download'], true)) {
+            return $this->response->setStatusCode(404)->setBody(lang('Portal.case_file_not_found'));
+        }
+
+        if ($mode === 'download') {
+            return $this->response
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->download($file['path'], null)
+                ->setFileName($file['name']);
+        }
+
+        $mime = mime_content_type($file['path']) ?: 'application/octet-stream';
+        $name = str_replace(['"', "\r", "\n"], '', $file['name']);
+
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Cache-Control', 'private, no-store')
+            ->setHeader('X-Content-Type-Options', 'nosniff')
+            ->setHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->setHeader('Content-Disposition', 'inline; filename="' . $name . '"')
+            ->setBody((string) file_get_contents($file['path']));
     }
 
     public function provincialAppeal()
     {
         $complaintService     = new ComplaintService();
-        $provincialComplaints = $complaintService->listProvincialComplaints();
+        $personneId           = $this->portalPersonneId();
+        $provincial           = $complaintService->listProvincialComplaints($personneId);
 
-        $cases = array_values(array_filter(
-            $this->overview->sampleCases(),
-            static fn (array $case): bool => $case['court'] === 'communal' && $case['status'] === 'judgment'
-        ));
+        $cases = $this->appealCasesFromComplaints(
+            $complaintService->listCommunalComplaints($personneId)['items']
+        );
 
         if ($this->request->is('post')) {
             $user = $this->overview->user();
             $caseId = (string) $this->request->getPost('case_id');
+            if (! $this->personCanAccessComplaint($caseId, $personneId)) {
+                return redirect()->to('portal/appeals/provincial')->with('error', lang('Portal.case_forbidden'));
+            }
 
             (new AppealService())->submitProvincial([
                 'case_id' => $caseId,
@@ -304,25 +396,28 @@ class Portal extends BaseController
             'active'               => 'provincial',
             'user'                 => $this->overview->user(),
             'cases'                => $cases,
-            'provincialComplaints' => $provincialComplaints,
-            'listStats'            => $complaintService->statsForJurisdictionLevel(2),
+            'provincialComplaints' => $provincial['items'],
+            'pager'                => $provincial,
+            'listStats'            => $complaintService->statsForJurisdictionLevel(2, $personneId),
         ]);
     }
 
     public function regionalAppeal()
     {
         $complaintService   = new ComplaintService();
-        $regionalComplaints = $complaintService->listRegionalComplaints();
+        $personneId         = $this->portalPersonneId();
+        $regional           = $complaintService->listRegionalComplaints($personneId);
 
-        $cases = array_values(array_filter(
-            $this->overview->sampleCases(),
-            static fn (array $case): bool => $case['court'] === 'provincial'
-                && in_array($case['status'], ['judgment', 'hearing'], true)
-        ));
+        $cases = $this->appealCasesFromComplaints(
+            $complaintService->listProvincialComplaints($personneId)['items']
+        );
 
         if ($this->request->is('post')) {
             $user = $this->overview->user();
             $caseId = (string) $this->request->getPost('case_id');
+            if (! $this->personCanAccessComplaint($caseId, $personneId)) {
+                return redirect()->to('portal/appeals/regional')->with('error', lang('Portal.case_forbidden'));
+            }
 
             (new AppealService())->submitRegional([
                 'case_id' => $caseId,
@@ -344,21 +439,26 @@ class Portal extends BaseController
             'active'             => 'regional',
             'user'               => $this->overview->user(),
             'cases'              => $cases,
-            'regionalComplaints' => $regionalComplaints,
-            'listStats'          => $complaintService->statsForJurisdictionLevel(3),
+            'regionalComplaints' => $regional['items'],
+            'pager'              => $regional,
+            'listStats'          => $complaintService->statsForJurisdictionLevel(3, $personneId),
         ]);
     }
 
     public function ministry(): string
     {
         $complaintService = new ComplaintService();
+        $personneId       = $this->portalPersonneId();
+
+        $ministry = $complaintService->listMinistryComplaints($personneId);
 
         return view('Modules\Complainant\Views\ministry', [
             'title'              => lang('Portal.ministry_title'),
             'active'             => 'ministry',
             'user'               => $this->overview->user(),
-            'ministryComplaints' => $complaintService->listMinistryComplaints(),
-            'listStats'          => $complaintService->statsForJurisdictionLevel(4),
+            'ministryComplaints' => $ministry['items'],
+            'pager'              => $ministry,
+            'listStats'          => $complaintService->statsForJurisdictionLevel(4, $personneId),
         ]);
     }
 
@@ -369,5 +469,53 @@ class Portal extends BaseController
             'active' => 'profile',
             'user'   => $this->overview->user(),
         ]);
+    }
+
+    private function portalPersonneId(): int
+    {
+        return (int) ($this->overview->user()['personne_id'] ?? 0);
+    }
+
+    private function personCanAccessComplaint(string $identifier, int $personneId): bool
+    {
+        if ($personneId < 1 || trim($identifier) === '') {
+            return false;
+        }
+
+        try {
+            $builder = db_connect()->table('plainte.plainte');
+            if (ctype_digit($identifier)) {
+                $builder->where('plainte_id', (int) $identifier);
+            } else {
+                $builder->where('numero_dossier', trim($identifier));
+            }
+            $row = $builder->select('plainte_id')->get()->getFirstRow('array');
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        return is_array($row)
+            && (new \Modules\Complaint\Models\PlainteRolePersonneModel())->isPersonneLinked(
+                (int) $row['plainte_id'],
+                $personneId
+            );
+    }
+
+    /**
+     * @param list<array<string, mixed>> $complaints
+     * @return list<array<string, mixed>>
+     */
+    private function appealCasesFromComplaints(array $complaints): array
+    {
+        return array_map(static fn (array $complaint): array => [
+            'id'           => (string) ($complaint['id'] ?? ''),
+            'subject'      => (string) ($complaint['subject'] ?? ''),
+            'court_label'  => (string) ($complaint['court_jurisdiction'] ?? ''),
+            'status_label' => (string) ($complaint['status'] ?? ''),
+            'status'       => (string) ($complaint['status'] ?? ''),
+            'location'     => (string) ($complaint['court_jurisdiction'] ?? ''),
+            'filed'        => (string) ($complaint['submission_date'] ?? ''),
+            'appeal_days'  => 0,
+        ], $complaints);
     }
 }

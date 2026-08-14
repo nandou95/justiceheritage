@@ -2,6 +2,8 @@
 
 namespace Modules\Transfer\Services;
 
+use App\Libraries\JurisdictionAccess;
+use App\Libraries\ListPager;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\Administration\Models\JuridictionModel;
 use Modules\Administration\Models\UtilisateurModel;
@@ -52,11 +54,12 @@ class BackofficeTransferService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
-        $db = db_connect();
+        $db    = db_connect();
+        $pager = ListPager::fromRequest();
 
         try {
             $builder = $db->table('transfert.transfert_dossier t')
@@ -86,6 +89,18 @@ class BackofficeTransferService
                 ->join('juridiction.juridiction jd', 'jd.juridiction_id = t.juridiction_dest_id', 'left')
                 ->join('juridiction.niveau_juridiction njd', 'njd.niveau_juridiction_id = jd.niveau_juridiction_id', 'left')
                 ->join('transfert.statut_transfert_dossier st', 'st.statut_transfert_dossier_id = t.statut_transfert_dossier_id', 'left');
+
+            $access = new JurisdictionAccess();
+            if (! $access->isAdministrator()) {
+                $jurisdictionId = $access->jurisdictionId();
+                if ($jurisdictionId < 1) {
+                    return ListPager::empty();
+                }
+                $builder->groupStart()
+                    ->where('t.juridiction_source_id', $jurisdictionId)
+                    ->orWhere('t.juridiction_dest_id', $jurisdictionId)
+                    ->groupEnd();
+            }
 
             if (! empty($query['niveau_juridiction_source_id'])) {
                 $builder->where('js.niveau_juridiction_id', (int) $query['niveau_juridiction_source_id']);
@@ -121,14 +136,22 @@ class BackofficeTransferService
                 $builder->where('t.statut_transfert_dossier_id', (int) $query['statut_transfert_dossier_id']);
             }
 
-            $rows = $builder->orderBy('t.date_transfert', 'DESC')->orderBy('t.transfert_dossier_id', 'DESC')->get()->getResultArray();
+            $pager->applyBuilderSearch($builder, [
+                'pl.numero_dossier',
+                'pl.objet',
+                'js.nom_juridiction',
+                'jd.nom_juridiction',
+                'st.description_statut_transfert_dossier',
+            ]);
+            $builder->orderBy('t.date_transfert', 'DESC')->orderBy('t.transfert_dossier_id', 'DESC');
+            $page = $pager->paginateBuilder($builder);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list transfers: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(function (array $row): array {
+        return ListPager::mapItems($page, function (array $row): array {
             $pending = $this->isPendingStatus((string) ($row['status_label'] ?? ''));
 
             return [
@@ -144,7 +167,7 @@ class BackofficeTransferService
                 'is_pending'    => $pending,
                 'can_process'   => $pending,
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -737,7 +760,7 @@ class BackofficeTransferService
     private function lookupId(string $table, string $idCol, string $labelCol, array $needles): ?int
     {
         try {
-            $rows = db_connect()->table($table)->select("{$idCol}, {$labelCol}")->get()->getResultArray();
+            $rows = db_connect()->table($table)->select("{$idCol}, {$labelCol}")->limit(50)->get()->getResultArray();
         } catch (\Throwable $e) {
             return null;
         }

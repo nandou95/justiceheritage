@@ -34,10 +34,13 @@ class People extends \App\Controllers\BaseController
         $communeId  = (int) ($filters['commune_naissance_id'] ?? 0);
         $zoneId     = (int) ($filters['zone_naissance_id'] ?? 0);
 
+        $listing    = $this->people->listPeople($filters);
+
         return view('Modules\People\Views\people\index', [
             'title'     => lang('Backoffice.people_title'),
             'active'    => 'people',
-            'people'    => $this->people->listPeople($filters),
+            'people'    => $listing['items'],
+            'pager'     => $listing,
             'filters'   => $filters,
             'sexes'     => (new SexeModel())->options(),
             'provinces' => (new ProvinceModel())->options(),
@@ -176,6 +179,30 @@ class People extends \App\Controllers\BaseController
             ->setHeader('Content-Type', $mime)
             ->setHeader('Content-Disposition', 'inline; filename="' . $display . '"')
             ->setBody((string) file_get_contents($absolute));
+    }
+
+    public function options(): ResponseInterface
+    {
+        $q   = trim((string) $this->request->getGet('q'));
+        $ids = $this->request->getGet('ids');
+        if (is_string($ids)) {
+            $ids = preg_split('/\s*,\s*/', $ids) ?: [];
+        }
+        $ids = is_array($ids) ? array_map('intval', $ids) : [];
+
+        $model = new \Modules\People\Models\PersonneModel();
+        $opts  = $q !== '' || $ids === []
+            ? $model->searchOptions($q, 30)
+            : [];
+        if ($ids !== []) {
+            $byId = [];
+            foreach (array_merge($opts, $model->optionsByIds($ids)) as $opt) {
+                $byId[(string) $opt['id']] = $opt;
+            }
+            $opts = array_values($byId);
+        }
+
+        return $this->response->setJSON(['options' => $opts]);
     }
 
     /**

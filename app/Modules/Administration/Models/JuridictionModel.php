@@ -25,7 +25,8 @@ class JuridictionModel extends Model
         $builder = $this->builder()
             ->select('juridiction_id, code_juridiction, nom_juridiction, niveau_juridiction_id, province_id, commune_id')
             ->where('(is_active IS NULL OR is_active = TRUE)', null, false)
-            ->orderBy('nom_juridiction', 'ASC');
+            ->orderBy('nom_juridiction', 'ASC')
+            ->limit(500);
 
         if (! empty($filters['niveau_juridiction_id'])) {
             $builder->where('niveau_juridiction_id', (int) $filters['niveau_juridiction_id']);

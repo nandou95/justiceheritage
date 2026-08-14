@@ -35,7 +35,9 @@ class HistoriquePlainteModel extends Model
      */
     public function recordEvent(array $data): bool
     {
-        return (bool) $this->insert([
+        // historique_plainte_id is an identity column defined GENERATED ALWAYS,
+        // so the value must never be supplied by the application.
+        return (bool) $this->db->table($this->table)->insert([
             'plainte_id'             => (int) $data['plainte_id'],
             'etape_plainte_id'       => (int) $data['etape_plainte_id'],
             'etape_plainte_action_id'=> (int) $data['etape_plainte_action_id'],
@@ -47,7 +49,7 @@ class HistoriquePlainteModel extends Model
             'personne_id'            => isset($data['personne_id']) && $data['personne_id'] !== null
                 ? (int) $data['personne_id']
                 : null,
-            'create_at'              => date('Y-m-d H:i:s'),
-        ], true);
+            'create_at'              => date('H:i:sP'),
+        ]);
     }
 }

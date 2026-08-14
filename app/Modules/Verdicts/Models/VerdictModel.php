@@ -2,6 +2,7 @@
 
 namespace Modules\Verdicts\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class VerdictModel extends Model
@@ -30,10 +31,11 @@ class VerdictModel extends Model
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listFiltered(array $filters = []): array
+    public function listFiltered(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 v.verdict_id,
@@ -93,9 +95,19 @@ class VerdictModel extends Model
             $params[] = (int) $filters['statut_audience_id'];
         }
 
-        $sql .= ' ORDER BY v.date_verdict DESC NULLS LAST, v.verdict_id DESC';
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'j.nom_juridiction',
+            'tv.description_type_verdict',
+            'sa.description_statut_audience',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY v.date_verdict DESC NULLS LAST, v.verdict_id DESC'
+        );
     }
 
     /**
@@ -203,7 +215,7 @@ class VerdictModel extends Model
             $params[] = $niveauId;
         }
 
-        $sql .= ' ORDER BY a.date_audience DESC NULLS LAST, p.numero_dossier ASC';
+        $sql .= ' ORDER BY a.date_audience DESC NULLS LAST, p.numero_dossier ASC LIMIT 80';
 
         return $this->db->query($sql, $params)->getResultArray();
     }

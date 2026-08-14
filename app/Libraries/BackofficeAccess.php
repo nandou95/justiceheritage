@@ -17,6 +17,12 @@ class BackofficeAccess
     /** @var list<string>|null */
     private static ?array $catalogueCache = null;
 
+    /** @var array<int, array{profil_id:int,routes:list<string>,hash:string}|null> */
+    private static array $permStateCache = [];
+
+    /** @var array<int, list<string>> */
+    private static array $routesCache = [];
+
     /**
      * Load active permission routes for a user profile into the session.
      *
@@ -308,6 +314,10 @@ class BackofficeAccess
      */
     private static function currentPermissionState(int $utilisateurId): ?array
     {
+        if (array_key_exists($utilisateurId, self::$permStateCache)) {
+            return self::$permStateCache[$utilisateurId];
+        }
+
         try {
             $row = db_connect()->table('administration.utilisateur')
                 ->select('profil_id, statut_compte_id')
@@ -317,17 +327,17 @@ class BackofficeAccess
         } catch (\Throwable $e) {
             log_message('error', 'Permission state load failed: {message}', ['message' => $e->getMessage()]);
 
-            return null;
+            return self::$permStateCache[$utilisateurId] = null;
         }
 
         if (! $row || empty($row['profil_id'])) {
-            return null;
+            return self::$permStateCache[$utilisateurId] = null;
         }
 
         $profilId = (int) $row['profil_id'];
         $routes   = self::fetchAssignedRoutes($profilId);
 
-        return [
+        return self::$permStateCache[$utilisateurId] = [
             'profil_id' => $profilId,
             'routes'    => $routes,
             'hash'      => self::fingerprint($profilId, $routes),
@@ -341,6 +351,9 @@ class BackofficeAccess
     {
         if ($profilId < 1) {
             return [];
+        }
+        if (isset(self::$routesCache[$profilId])) {
+            return self::$routesCache[$profilId];
         }
 
         try {
@@ -362,7 +375,7 @@ class BackofficeAccess
         } catch (\Throwable $e) {
             log_message('error', 'Failed to fetch profile permissions: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return self::$routesCache[$profilId] = [];
         }
 
         $routes = [];
@@ -373,7 +386,7 @@ class BackofficeAccess
             }
         }
 
-        return array_values(array_unique($routes));
+        return self::$routesCache[$profilId] = array_values(array_unique($routes));
     }
 
     /**

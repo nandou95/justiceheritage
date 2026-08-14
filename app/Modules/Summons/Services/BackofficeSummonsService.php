@@ -2,6 +2,7 @@
 
 namespace Modules\Summons\Services;
 
+use App\Libraries\ListPager;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\Administration\Models\UtilisateurModel;
 use Modules\Complaint\Models\ConfigurationEtapePlainteModel;
@@ -45,12 +46,12 @@ class BackofficeSummonsService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->summons->listFiltered([
+            $page = $this->summons->listFiltered([
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
@@ -60,10 +61,10 @@ class BackofficeSummonsService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list summons: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             $level = $row['desc_niveau_juridiction'] ?? '';
             $court = $row['nom_juridiction'] ?? '';
             $location = implode(' / ', array_filter([
@@ -83,17 +84,17 @@ class BackofficeSummonsService
                 'hearing_at'   => $hearingAt !== '' ? $hearingAt : '—',
                 'status'       => $row['description_statut_convocation'] ?? '—',
             ];
-        }, $rows);
+        });
     }
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function listPendingComplaints(array $query = []): array
     {
         try {
-            $rows = $this->summons->listComplaintsRequiringSummons([
+            $page = $this->summons->listComplaintsRequiringSummons([
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
@@ -103,10 +104,10 @@ class BackofficeSummonsService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list complaints requiring summons: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map(static function (array $row): array {
+        return ListPager::mapItems($page, static function (array $row): array {
             $level = $row['desc_niveau_juridiction'] ?? '';
             $court = $row['nom_juridiction'] ?? '';
 
@@ -121,7 +122,7 @@ class BackofficeSummonsService
                 'stage'         => $row['description_etape_plainte'] ?? '—',
                 'status'        => $row['description_statut_plainte'] ?? '—',
             ];
-        }, $rows);
+        });
     }
 
     /**
@@ -440,7 +441,7 @@ class BackofficeSummonsService
     private function lookupId(string $table, string $idCol, string $labelCol, array $needles): ?int
     {
         try {
-            $rows = db_connect()->table($table)->select("{$idCol}, {$labelCol}")->get()->getResultArray();
+            $rows = db_connect()->table($table)->select("{$idCol}, {$labelCol}")->limit(50)->get()->getResultArray();
         } catch (\Throwable $e) {
             return null;
         }

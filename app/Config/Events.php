@@ -2,6 +2,8 @@
 
 namespace Config;
 
+use App\Libraries\QueryGuard;
+use CodeIgniter\Database\Query;
 use CodeIgniter\Events\Events;
 use CodeIgniter\Exceptions\FrameworkException;
 use CodeIgniter\HotReloader\HotReloader;
@@ -44,6 +46,12 @@ Events::on('pre_system', static function (): void {
      * --------------------------------------------------------------------
      * If you delete, they will no longer be collected.
      */
+    Events::on('DBQuery', static function ($query): void {
+        if ($query instanceof Query) {
+            QueryGuard::recordQuery($query);
+        }
+    });
+
     if (CI_DEBUG && ! is_cli()) {
         Events::on('DBQuery', 'CodeIgniter\Debug\Toolbar\Collectors\Database::collect');
         service('toolbar')->respond();
@@ -54,4 +62,12 @@ Events::on('pre_system', static function (): void {
             });
         }
     }
+});
+
+Events::on('post_controller_constructor', static function (): void {
+    QueryGuard::boot();
+});
+
+Events::on('post_system', static function (): void {
+    QueryGuard::recordRequest();
 });

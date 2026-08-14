@@ -28,7 +28,7 @@ class CommuneModel extends Model
 
     /**
 
-     * @return list<array{id:int|string,label:string}>
+     * @return list<array{id:int|string,label:string,code:string}>
 
      */
 
@@ -46,7 +46,7 @@ class CommuneModel extends Model
 
         $rows = $this->builder()
 
-            ->select('commune_id, commune_name')
+            ->select('commune_id, commune_name, code_commune')
 
             ->where('province_id', $provinceId)
 
@@ -63,6 +63,8 @@ class CommuneModel extends Model
             'id'    => $row['commune_id'],
 
             'label' => $row['commune_name'],
+
+            'code'  => (string) ($row['code_commune'] ?? ''),
 
         ], $rows);
 

@@ -41,7 +41,7 @@ class PresenceAudienceModel extends Model
             FROM audience.presence_audience AS pa
             JOIN audience.audience_plainte AS ap ON ap.audience_plainte_id = pa.audience_plainte_id
             JOIN plainte.plainte AS p ON p.plainte_id = ap.plainte_id
-            LEFT JOIN plaignant.plainte_role_personne AS prp
+            LEFT JOIN plainte.plainte_role_personne AS prp
                 ON prp.plainte_role_personne_id = pa.plainte_role_personne_id
             LEFT JOIN plaignant.personne AS pe
                 ON pe.personne_id = COALESCE(pa.personne_id, prp.personne_id)

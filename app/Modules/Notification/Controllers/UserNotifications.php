@@ -3,6 +3,7 @@
 namespace Modules\Notification\Controllers;
 
 use App\Libraries\BackofficeAccess;
+use App\Libraries\JurisdictionAccess;
 use Modules\Administration\Models\JuridictionModel;
 use Modules\Administration\Models\NiveauJuridictionModel;
 use Modules\Administration\Models\ProfilModel;
@@ -15,10 +16,12 @@ use Modules\Notification\Services\BackofficeNotificationService;
 class UserNotifications extends \App\Controllers\BaseController
 {
     private BackofficeNotificationService $notifications;
+    private JurisdictionAccess $jurisdictionAccess;
 
     public function __construct()
     {
         $this->notifications = new BackofficeNotificationService();
+        $this->jurisdictionAccess = new JurisdictionAccess();
     }
 
     public function index()
@@ -27,7 +30,7 @@ class UserNotifications extends \App\Controllers\BaseController
             return BackofficeAccess::denyRedirect();
         }
 
-        $filters = [
+        $filters = $this->jurisdictionAccess->scopeFilters([
             'canal_notification_id'  => $this->request->getGet('canal_notification_id'),
             'statut_notification_id' => $this->request->getGet('statut_notification_id'),
             'province_id'            => $this->request->getGet('province_id'),
@@ -38,26 +41,29 @@ class UserNotifications extends \App\Controllers\BaseController
             'profil_id'              => $this->request->getGet('profil_id'),
             'date_from'              => $this->request->getGet('date_from'),
             'date_to'                => $this->request->getGet('date_to'),
-        ];
+        ]);
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing    = $this->notifications->listUserNotifications($filters);
+
         return view('Modules\Notification\Views\user\index', [
             'title'         => lang('Backoffice.ntf_user_title'),
             'active'        => 'ntf-users',
-            'items'         => $this->notifications->listUserNotifications($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'channels'      => (new CanalNotificationModel())->options(),
             'statuses'      => (new StatutNotificationModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
             'niveaux'       => (new NiveauJuridictionModel())->options(),
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->jurisdictionAccess->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
-            ]),
+            ])),
             'users'         => $this->notifications->userOptions(),
             'profiles'      => (new ProfilModel())->options(),
             'user'          => $this->sampleUser(),

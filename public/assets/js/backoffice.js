@@ -108,6 +108,7 @@
     }
 
     const pageLength = Number(table.dataset.pageLength || 10);
+    const serverPage = table.dataset.serverPage === "1";
     const orderCol = Number(table.dataset.orderCol ?? -1);
     const orderDir = table.dataset.orderDir || "desc";
     let order = [];
@@ -149,7 +150,11 @@
       autoWidth: false,
       order,
       columnDefs,
-      dom: table.dataset.dom || "lfrtip",
+      paging: !serverPage,
+      searching: !serverPage,
+      info: !serverPage,
+      lengthChange: !serverPage,
+      dom: serverPage ? "t" : (table.dataset.dom || "lfrtip"),
     });
 
     dataTables.set(table.id || table, dt);
@@ -170,6 +175,14 @@
     }
     input.addEventListener("input", () => {
       const table = document.getElementById(tableId);
+      if (table?.dataset.serverPage === "1") {
+        const form = input.closest(".bo-panel, .bo-crud-panel")?.querySelector("form.bo-filters");
+        if (form?._boLiveReload) {
+          form.dataset.boResetPage = "1";
+          form._boLiveReload();
+        }
+        return;
+      }
       const dt = dataTables.get(tableId) || (table ? dataTables.get(table) : null);
       if (!dt) {
         return;
@@ -218,8 +231,12 @@
 
       let timer = null;
       let requestSeq = 0;
+      let abortCtrl = null;
 
-      const buildUrl = () => {
+      const searchInput = () =>
+        panel.querySelector(".bo-table-search input[name='q'], .bo-table-search input");
+
+      const buildUrl = (extra = {}) => {
         const action = form.getAttribute("action") || window.location.pathname;
         const params = new URLSearchParams();
         const data = new FormData(form);
@@ -229,11 +246,23 @@
             params.append(key, trimmed);
           }
         });
+        const qInput = searchInput();
+        const qValue = (qInput?.value || "").trim();
+        if (qValue !== "") {
+          params.set("q", qValue);
+        } else {
+          params.delete("q");
+        }
+        if (extra.page) {
+          params.set("page", String(extra.page));
+        } else {
+          params.delete("page");
+        }
         const qs = params.toString();
         return qs ? `${action}?${qs}` : action;
       };
 
-      const reloadList = async () => {
+      const reloadList = async (extra = {}) => {
         const wrap = panel.querySelector(".bo-table-wrap");
         if (!wrap) {
           return;
@@ -241,7 +270,10 @@
         const currentTable = wrap.querySelector("table");
         const tableId = currentTable?.id || "";
         const seq = ++requestSeq;
-        const url = buildUrl();
+        const url = buildUrl(extra);
+
+        abortCtrl?.abort();
+        abortCtrl = new AbortController();
 
         panel.classList.add("is-filtering");
         try {
@@ -252,6 +284,7 @@
             },
             credentials: "same-origin",
             cache: "no-store",
+            signal: abortCtrl.signal,
           });
           if (!response.ok) {
             return;
@@ -273,11 +306,7 @@
           }
           wrap.replaceWith(nextWrap);
           nextWrap.querySelectorAll("table.jh-datatable").forEach((table) => {
-            const dt = initDataTable(table);
-            const searchInput = panel.querySelector(".bo-table-search input[type='search'], .bo-table-search input");
-            if (dt && searchInput && searchInput.value) {
-              dt.search(searchInput.value).draw();
-            }
+            initDataTable(table);
           });
 
           const headMeta = form.querySelector(".bo-filters-head-meta");
@@ -289,7 +318,10 @@
           refreshTooltips(nextWrap);
           history.replaceState(history.state, "", url);
           document.dispatchEvent(new CustomEvent("bo:list-reloaded", { detail: { panel, form, url } }));
-        } catch (_err) {
+        } catch (err) {
+          if (err?.name === "AbortError") {
+            return;
+          }
           // Keep current rows on network errors.
         } finally {
           if (seq === requestSeq) {
@@ -300,7 +332,7 @@
 
       const scheduleReload = (delay = 280) => {
         clearTimeout(timer);
-        timer = setTimeout(reloadList, delay);
+        timer = setTimeout(() => reloadList(), delay);
       };
 
       form.addEventListener("submit", (event) => {
@@ -309,6 +341,9 @@
       });
 
       form.querySelectorAll("select, input").forEach((field) => {
+        if (field.type === "hidden" || field.name === "q" || field.name === "page" || field.name === "per_page") {
+          return;
+        }
         const eventName = field.tagName === "SELECT" || field.type === "date" || field.type === "datetime-local"
           ? "change"
           : "input";
@@ -318,7 +353,27 @@
         });
       });
 
-      form._boLiveReload = reloadList;
+      const qInput = searchInput();
+      if (qInput && qInput.dataset.boServerSearchBound !== "1") {
+        qInput.dataset.boServerSearchBound = "1";
+        let searchTimer = null;
+        qInput.addEventListener("input", () => {
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(() => reloadList(), 350);
+        });
+      }
+
+      panel.addEventListener("click", (event) => {
+        const link = event.target.closest(".bo-pager a");
+        if (!link || link.classList.contains("disabled") || link.getAttribute("aria-disabled") === "true") {
+          return;
+        }
+        event.preventDefault();
+        const href = new URL(link.href, window.location.origin);
+        reloadList({ page: href.searchParams.get("page") || "1" });
+      });
+
+      form._boLiveReload = () => reloadList();
     });
   };
 
@@ -2356,6 +2411,50 @@
       }
       root.dataset.boMultiReady = "1";
 
+      const getOtherPartyRoot = () => {
+        const role = root.dataset.party;
+        if (role !== "complainant" && role !== "defendant") {
+          return null;
+        }
+        const otherRole = role === "complainant" ? "defendant" : "complainant";
+        return cmpForm.querySelector(`[data-party="${otherRole}"]`);
+      };
+
+      const getPartyExcludedIds = () => {
+        const otherSelect = getOtherPartyRoot()?.querySelector("[data-multi-source]");
+        if (!otherSelect) {
+          return new Set();
+        }
+        return new Set(
+          Array.from(otherSelect.selectedOptions)
+            .map((opt) => opt.value)
+            .filter(Boolean)
+        );
+      };
+
+      const deselectFromOtherParty = (value) => {
+        const otherRoot = getOtherPartyRoot();
+        const otherSelect = otherRoot?.querySelector("[data-multi-source]");
+        if (!otherSelect) {
+          return;
+        }
+        const otherOption = Array.from(otherSelect.options).find((opt) => opt.value === value);
+        if (!otherOption?.selected) {
+          return;
+        }
+        otherOption.selected = false;
+        otherRoot._boMultiRenderChips?.();
+        otherRoot._boMultiRenderDropdown?.();
+        otherRoot._boMultiSync?.();
+      };
+
+      const notifyOtherParty = () => {
+        const otherRoot = getOtherPartyRoot();
+        if (otherRoot?.querySelector(".bo-multi-select-box.is-open")) {
+          otherRoot._boMultiRenderDropdown?.();
+        }
+      };
+
       const syncValidity = () => {
         const msg = select.dataset.msgRequired || msgRequired;
         if (select.required && select.selectedOptions.length === 0) {
@@ -2383,7 +2482,11 @@
 
       const renderDropdown = () => {
         const query = search.value.trim().toLowerCase();
+        const excluded = getPartyExcludedIds();
         const options = Array.from(select.options).filter((opt) => {
+          if (excluded.has(opt.value) && !opt.selected) {
+            return false;
+          }
           if (!query) {
             return true;
           }
@@ -2437,16 +2540,55 @@
         if (!option) {
           return;
         }
-        option.selected = !option.selected;
+        const willSelect = !option.selected;
+        option.selected = willSelect;
+        if (willSelect) {
+          deselectFromOtherParty(value);
+        }
         renderChips();
         renderDropdown();
         select.dispatchEvent(new Event("change", { bubbles: true }));
+        notifyOtherParty();
       });
+
+      select.addEventListener("change", notifyOtherParty);
 
       search.addEventListener("focus", openDropdown);
       search.addEventListener("input", () => {
         openDropdown();
-        renderDropdown();
+        const apiPeople = cmpForm.dataset.apiPeople || "";
+        const query = search.value.trim();
+        if (!apiPeople || query.length < 1) {
+          renderDropdown();
+          return;
+        }
+        clearTimeout(root._boPeopleTimer);
+        root._boPeopleTimer = setTimeout(async () => {
+          try {
+            const response = await fetch(`${apiPeople}?q=${encodeURIComponent(query)}`, {
+              headers: { Accept: "application/json" },
+              credentials: "same-origin",
+            });
+            if (!response.ok) {
+              renderDropdown();
+              return;
+            }
+            const data = await response.json();
+            (data.options || []).forEach((opt) => {
+              const value = String(opt.id);
+              if (Array.from(select.options).some((existing) => existing.value === value)) {
+                return;
+              }
+              const option = document.createElement("option");
+              option.value = value;
+              option.textContent = opt.label;
+              select.appendChild(option);
+            });
+          } catch (_err) {
+            // Keep local options if the search request fails.
+          }
+          renderDropdown();
+        }, 250);
       });
       search.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
@@ -2464,6 +2606,8 @@
       renderChips();
       syncValidity();
       root._boMultiSync = syncValidity;
+      root._boMultiRenderChips = renderChips;
+      root._boMultiRenderDropdown = renderDropdown;
       root._boMultiLabels = () =>
         Array.from(select.selectedOptions)
           .map((opt) => opt.textContent.trim())
@@ -2584,12 +2728,19 @@
       const first = container?.querySelector("[data-parcel-row]");
       if (!container || !first) return;
       const clone = first.cloneNode(true);
+      clone.querySelectorAll("[data-parcel-existing-file]").forEach((el) => el.remove());
       clone.querySelectorAll("textarea, input, select").forEach((el) => {
-        if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") el.value = "";
-        if (el.tagName === "SELECT" && !el.dataset.parcelProvince) {
+        if (el.type === "hidden" && el.name?.includes("existing_upload_titre_foncier")) {
+          el.remove();
+          return;
+        }
+        if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type !== "hidden")) {
+          el.value = "";
+        }
+        if (el.tagName === "SELECT" && !el.hasAttribute("data-parcel-province")) {
           el.innerHTML = el.options[0] ? `<option value="">${el.options[0].textContent}</option>` : "";
         }
-        if (el.dataset.parcelProvince) {
+        if (el.hasAttribute("data-parcel-province")) {
           el.selectedIndex = 0;
         }
       });
@@ -2979,9 +3130,14 @@
       const index = container.querySelectorAll("[data-parcel-row]").length;
       clone.querySelectorAll("textarea, input, select").forEach((el) => {
         if (el.name) el.name = el.name.replace(/parcels\[\d+]/, `parcels[${index}]`);
-        if (el.tagName === "TEXTAREA" || el.tagName === "INPUT") el.value = "";
-        if (el.tagName === "SELECT" && !el.dataset.parcelProvince) {
+        if (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type !== "hidden")) {
+          el.value = "";
+        }
+        if (el.tagName === "SELECT" && !el.hasAttribute("data-parcel-province")) {
           el.innerHTML = el.options[0] ? `<option value="">${el.options[0].textContent}</option>` : "";
+        }
+        if (el.hasAttribute("data-parcel-province")) {
+          el.selectedIndex = 0;
         }
       });
       container.appendChild(clone);
@@ -3074,29 +3230,31 @@
   }
 
   // ---- Hearings module ----
-  document.querySelectorAll("[data-bo-hrg-complaints]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const title = document.getElementById("hrgComplaintsModalTitle");
-      const body = document.getElementById("hrgComplaintsModalBody");
-      if (title) title.textContent = btn.getAttribute("data-title") || "";
-      if (!body) return;
-      let rows = [];
-      try {
-        rows = JSON.parse(btn.getAttribute("data-rows") || "[]");
-      } catch (e) {
-        rows = [];
-      }
-      body.innerHTML = rows.length
-        ? rows.map((r) => `<tr>
-            <td><code>${r.numero_dossier || "—"}</code></td>
-            <td>${r.objet || "—"}</td>
-            <td>${[r.desc_niveau_juridiction, r.nom_juridiction].filter(Boolean).join(" / ") || "—"}</td>
-            <td>${r.description_etape_plainte || "—"}</td>
-            <td>${r.description_statut_plainte || "—"}</td>
-            <td>${r.date_depot || "—"}</td>
-          </tr>`).join("")
-        : `<tr><td colspan="6" class="text-muted">—</td></tr>`;
-    });
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-bo-hrg-complaints]");
+    if (!btn) {
+      return;
+    }
+    const title = document.getElementById("hrgComplaintsModalTitle");
+    const body = document.getElementById("hrgComplaintsModalBody");
+    if (title) title.textContent = btn.getAttribute("data-title") || "";
+    if (!body) return;
+    let rows = [];
+    try {
+      rows = JSON.parse(btn.getAttribute("data-rows") || "[]");
+    } catch (e) {
+      rows = [];
+    }
+    body.innerHTML = rows.length
+      ? rows.map((r) => `<tr>
+          <td><code>${r.numero_dossier || "—"}</code></td>
+          <td>${r.objet || "—"}</td>
+          <td>${[r.desc_niveau_juridiction, r.nom_juridiction].filter(Boolean).join(" / ") || "—"}</td>
+          <td>${r.description_etape_plainte || "—"}</td>
+          <td>${r.description_statut_plainte || "—"}</td>
+          <td>${r.date_depot || "—"}</td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" class="text-muted">—</td></tr>`;
   });
 
   const hrgFilters = document.querySelector("[data-bo-hrg-filters]");

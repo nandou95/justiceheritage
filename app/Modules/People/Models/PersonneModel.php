@@ -2,6 +2,7 @@
 
 namespace Modules\People\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class PersonneModel extends Model
@@ -38,10 +39,11 @@ class PersonneModel extends Model
      *   sexe_id?:int|null,
      *   date_naissance?:string|null
      * } $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listWithRelations(array $filters = []): array
+    public function listWithRelations(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager   ??= ListPager::fromRequest();
         $builder = $this->db->table('plaignant.personne AS p')
             ->select('
                 p.personne_id,
@@ -90,11 +92,19 @@ class PersonneModel extends Model
             $builder->where('p.date_naissance', $filters['date_naissance']);
         }
 
-        return $builder
-            ->orderBy('p.nom_personne', 'ASC')
-            ->orderBy('p.prenom_personne', 'ASC')
-            ->get()
-            ->getResultArray();
+        $pager->applyBuilderSearch($builder, [
+            'p.nom_personne',
+            'p.prenom_personne',
+            'p.numero_cni',
+            'p.email',
+            'p.telephone',
+            'prov.province_name',
+            'com.commune_name',
+        ]);
+
+        $builder->orderBy('p.nom_personne', 'ASC')->orderBy('p.prenom_personne', 'ASC');
+
+        return $pager->paginateBuilder($builder);
     }
 
     /**
@@ -155,7 +165,7 @@ class PersonneModel extends Model
                 sp.description_statut_plainte,
                 p.date_depot,
                 p.is_recours
-            FROM plaignant.plainte_role_personne AS prp
+            FROM plainte.plainte_role_personne AS prp
             JOIN plainte.plainte AS p
                 ON p.plainte_id = prp.plainte_id
             JOIN plaignant.role_personne AS rp
@@ -170,6 +180,7 @@ class PersonneModel extends Model
                 ON sp.statut_plainte_id = p.statut_plainte_id
             WHERE prp.personne_id = ?
             ORDER BY p.date_depot DESC NULLS LAST, p.created_at DESC NULLS LAST
+            LIMIT 100
         SQL;
 
         return $this->db->query($sql, [$personneId])->getResultArray();
@@ -206,21 +217,88 @@ class PersonneModel extends Model
     }
 
     /**
+     * Bounded people lookup for party selectors. Prefer searchOptions() for typeahead.
+     *
      * @return list<array{id:int|string,label:string}>
      */
-    public function options(): array
+    public function options(int $limit = 30): array
     {
+        return $this->searchOptions('', $limit);
+    }
+
+    /**
+     * @param list<int|string> $ids
+     * @return list<array{id:int|string,label:string}>
+     */
+    public function optionsByIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if ($ids === []) {
+            return [];
+        }
+
         $rows = $this->builder()
             ->select('personne_id, prenom_personne, nom_personne, numero_cni')
+            ->whereIn('personne_id', $ids)
             ->orderBy('nom_personne', 'ASC')
             ->orderBy('prenom_personne', 'ASC')
             ->get()
             ->getResultArray();
 
-        return array_map(static fn (array $row): array => [
+        return array_map([$this, 'mapOption'], $rows);
+    }
+
+    /**
+     * @return list<array{id:int|string,label:string}>
+     */
+    public function searchOptions(string $q, int $limit = 30): array
+    {
+        $builder = $this->builder()
+            ->select('personne_id, prenom_personne, nom_personne, numero_cni')
+            ->orderBy('nom_personne', 'ASC')
+            ->orderBy('prenom_personne', 'ASC')
+            ->limit(min(50, max(1, $limit)));
+
+        $q = trim($q);
+        if ($q !== '') {
+            $builder->groupStart()
+                ->like('prenom_personne', $q, 'both', true, true)
+                ->orLike('nom_personne', $q, 'both', true, true)
+                ->orLike('numero_cni', $q, 'both', true, true)
+                ->orLike('email', $q, 'both', true, true)
+                ->orLike('telephone', $q, 'both', true, true)
+                ->groupEnd();
+        }
+
+        return array_map([$this, 'mapOption'], $builder->get()->getResultArray());
+    }
+
+    /**
+     * Selected people plus a bounded default list for party forms.
+     *
+     * @param list<int|string> $selectedIds
+     * @return list<array{id:int|string,label:string}>
+     */
+    public function optionsForForm(array $selectedIds, int $limit = 20): array
+    {
+        $byId = [];
+        foreach (array_merge($this->searchOptions('', $limit), $this->optionsByIds($selectedIds)) as $opt) {
+            $byId[(string) $opt['id']] = $opt;
+        }
+
+        return array_values($byId);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array{id:int|string,label:string}
+     */
+    private function mapOption(array $row): array
+    {
+        return [
             'id'    => $row['personne_id'],
             'label' => trim(($row['prenom_personne'] ?? '') . ' ' . ($row['nom_personne'] ?? ''))
                 . (! empty($row['numero_cni']) ? ' (' . $row['numero_cni'] . ')' : ''),
-        ], $rows);
+        ];
     }
 }

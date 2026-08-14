@@ -151,7 +151,7 @@ $withinLabel  = $within === null || $within === ''
                             <input class="form-control" type="number" step="0.01" name="parcels[<?= $i ?>][superficie_maitre_carreau]" value="<?= esc($parcel['superficie_maitre_carreau'] ?? '') ?>">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label"><?= esc(lang('Backoffice.cmp_field_province')) ?> *</label>
+                            <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_province')) ?> *</label>
                             <select class="form-select" name="parcels[<?= $i ?>][province_parcelle_id]" data-parcel-province required>
                                 <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                 <?php foreach ($provinces as $opt): ?>
@@ -160,7 +160,7 @@ $withinLabel  = $within === null || $within === ''
                             </select>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label"><?= esc(lang('Backoffice.cmp_field_commune')) ?> *</label>
+                            <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_commune')) ?> *</label>
                             <select class="form-select" name="parcels[<?= $i ?>][commune_parcelle_id]" data-parcel-commune required>
                                 <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                 <?php if (! empty($parcel['commune_parcelle_id'])): ?>
@@ -169,7 +169,7 @@ $withinLabel  = $within === null || $within === ''
                             </select>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label"><?= esc(lang('Backoffice.people_field_zone')) ?></label>
+                            <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_zone')) ?></label>
                             <select class="form-select" name="parcels[<?= $i ?>][zone_parcelle_id]" data-parcel-zone>
                                 <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                 <?php if (! empty($parcel['zone_parcelle_id'])): ?>
@@ -178,7 +178,7 @@ $withinLabel  = $within === null || $within === ''
                             </select>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label"><?= esc(lang('Backoffice.people_field_colline')) ?></label>
+                            <label class="form-label"><?= esc(lang('Backoffice.cmp_parcel_field_colline')) ?></label>
                             <select class="form-select" name="parcels[<?= $i ?>][colline_parcelle_id]" data-parcel-colline>
                                 <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
                                 <?php if (! empty($parcel['colline_parcelle_id'])): ?>

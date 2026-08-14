@@ -2,6 +2,7 @@
 
 namespace Modules\CourtJurisdiction\Services;
 
+use App\Libraries\ListPager;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\CourtJurisdiction\Models\CollineModel;
 use Modules\CourtJurisdiction\Models\CommuneModel;
@@ -28,12 +29,12 @@ class CourtJurisdictionService
 
     /**
      * @param array<string, mixed> $query
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
     public function list(array $query = []): array
     {
         try {
-            $rows = $this->courts->listWithRelations([
+            $page = $this->courts->listWithRelations([
                 'province_id'           => ! empty($query['province_id']) ? (int) $query['province_id'] : null,
                 'commune_id'            => ! empty($query['commune_id']) ? (int) $query['commune_id'] : null,
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
@@ -42,10 +43,10 @@ class CourtJurisdictionService
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list court jurisdictions: {message}', ['message' => $e->getMessage()]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map([$this, 'mapListRow'], $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapListRow($row));
     }
 
     /**

@@ -141,12 +141,13 @@
 
     <div class="bo-table-toolbar">
         <label class="bo-table-search"><i class="bi bi-search"></i>
-            <input type="search" class="form-control" id="trf-table-search" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>">
+            <input type="search" class="form-control" name="q" id="trf-table-search" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" autocomplete="off">
         </label>
     </div>
 
-    <div class="table-responsive bo-table-wrap">
-        <table class="table table-hover bo-table jh-datatable w-100" id="trf-table" data-page-length="10" data-order-col="4" data-order-dir="desc" data-dom="lrtip">
+    <div class="bo-table-wrap">
+        <div class="table-responsive">
+        <table class="table table-hover bo-table jh-datatable w-100" id="trf-table" data-server-page="1" data-page-length="10" data-order-col="4" data-order-dir="desc" data-dom="t">
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.trf_col_case')) ?></th>
@@ -196,6 +197,8 @@
         <?php if (! $items): ?>
             <p class="bo-empty-hint"><?= esc(lang('Backoffice.trf_empty')) ?></p>
         <?php endif; ?>
+        </div>
+        <?= view('partials/bo_pager', ['pager' => $pager ?? []]) ?>
     </div>
 </section>
 <?= $this->endSection() ?>

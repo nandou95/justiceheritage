@@ -34,10 +34,13 @@ class ComplainantLogs extends \App\Controllers\BaseController
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
 
+        $listing     = $this->logs->listComplainantLogs($filters);
+
         return view('Modules\AuditLog\Views\complainant_logs\index', [
             'title'        => lang('Backoffice.logs_complainant_title'),
             'active'       => 'logs-complainants',
-            'items'        => $this->logs->listComplainantLogs($filters),
+            'items'        => $listing['items'],
+            'pager'        => $listing,
             'filters'      => $filters,
             'provinces'    => (new ProvinceModel())->options(),
             'communes'     => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],

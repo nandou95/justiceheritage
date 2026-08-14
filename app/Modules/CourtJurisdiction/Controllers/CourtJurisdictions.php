@@ -2,6 +2,7 @@
 
 namespace Modules\CourtJurisdiction\Controllers;
 
+use App\Libraries\JurisdictionAccess;
 use CodeIgniter\HTTP\ResponseInterface;
 use Modules\CourtJurisdiction\Models\CollineModel;
 use Modules\CourtJurisdiction\Models\CommuneModel;
@@ -30,10 +31,13 @@ class CourtJurisdictions extends \App\Controllers\BaseController
         ];
         $provinceId = (int) ($filters['province_id'] ?? 0);
 
+        $listing    = $this->service->list($filters);
+
         return view('Modules\CourtJurisdiction\Views\jurisdictions\index', [
             'title'         => lang('Backoffice.cj_title'),
             'active'        => 'court-jurisdictions',
-            'items'         => $this->service->list($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
@@ -107,12 +111,12 @@ class CourtJurisdictions extends \App\Controllers\BaseController
 
     public function options(): ResponseInterface
     {
-        $options = (new JuridictionModel())->options([
+        $options = (new JurisdictionAccess())->scopeJurisdictionOptions((new JuridictionModel())->options([
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id') ? (int) $this->request->getGet('niveau_juridiction_id') : null,
             'province_id'           => $this->request->getGet('province_id') ? (int) $this->request->getGet('province_id') : null,
             'commune_id'            => $this->request->getGet('commune_id') ? (int) $this->request->getGet('commune_id') : null,
             'active_only'           => true,
-        ]);
+        ]));
 
         return $this->response->setJSON(['ok' => true, 'options' => $options]);
     }

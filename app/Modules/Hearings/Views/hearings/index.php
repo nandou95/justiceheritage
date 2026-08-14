@@ -95,12 +95,13 @@
 
     <div class="bo-table-toolbar">
         <label class="bo-table-search"><i class="bi bi-search"></i>
-            <input type="search" class="form-control" id="hrg-table-search" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>">
+            <input type="search" class="form-control" name="q" id="hrg-table-search" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Backoffice.search_placeholder'), 'attr') ?>" autocomplete="off">
         </label>
     </div>
 
-    <div class="table-responsive bo-table-wrap">
-        <table class="table table-hover bo-table jh-datatable w-100" id="hrg-table" data-page-length="10" data-order-col="1" data-order-dir="desc" data-dom="lrtip">
+    <div class="bo-table-wrap">
+        <div class="table-responsive">
+        <table class="table table-hover bo-table jh-datatable w-100" id="hrg-table" data-server-page="1" data-page-length="10" data-order-col="1" data-order-dir="desc" data-dom="t">
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.hrg_col_court')) ?></th>
@@ -145,6 +146,8 @@
             <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
+        <?= view('partials/bo_pager', ['pager' => $pager ?? []]) ?>
     </div>
 </section>
 

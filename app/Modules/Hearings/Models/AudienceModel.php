@@ -2,6 +2,7 @@
 
 namespace Modules\Hearings\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class AudienceModel extends Model
@@ -34,12 +35,12 @@ class AudienceModel extends Model
 
     /**
      * @param array<string, mixed> $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listFiltered(array $filters = []): array
+    public function listFiltered(array $filters = [], ?ListPager $pager = null): array
     {
-        $sql = <<<'SQL'
-            SELECT
+        $pager ??= ListPager::fromRequest();
+        $select = <<<'SQL'
                 a.audience_id,
                 a.date_audience,
                 a.heure_audience,
@@ -54,10 +55,9 @@ class AudienceModel extends Model
                 sa.description_statut_audience,
                 nj.desc_niveau_juridiction,
                 j.nom_juridiction,
-                (
-                    SELECT COUNT(*) FROM audience.audience_plainte ap
-                    WHERE ap.audience_id = a.audience_id
-                ) AS complaints_count
+                (SELECT COUNT(*)::int FROM audience.audience_plainte apc WHERE apc.audience_id = a.audience_id) AS complaints_count
+        SQL;
+        $from = <<<'SQL'
             FROM audience.audience AS a
             LEFT JOIN audience.statut_audience AS sa ON sa.statut_audience_id = a.statut_audience_id
             LEFT JOIN juridiction.niveau_juridiction AS nj ON nj.niveau_juridiction_id = a.niveau_juridiction_id
@@ -67,33 +67,43 @@ class AudienceModel extends Model
 
         $params = [];
         if (! empty($filters['niveau_juridiction_id'])) {
-            $sql .= ' AND a.niveau_juridiction_id = ?';
+            $from .= ' AND a.niveau_juridiction_id = ?';
             $params[] = (int) $filters['niveau_juridiction_id'];
         }
         if (! empty($filters['province_id'])) {
-            $sql .= ' AND a.province_audience_id = ?';
+            $from .= ' AND a.province_audience_id = ?';
             $params[] = (int) $filters['province_id'];
         }
         if (! empty($filters['commune_id'])) {
-            $sql .= ' AND a.commune_audience_id = ?';
+            $from .= ' AND a.commune_audience_id = ?';
             $params[] = (int) $filters['commune_id'];
         }
         if (! empty($filters['juridiction_id'])) {
-            $sql .= ' AND a.juridiction_audience_id = ?';
+            $from .= ' AND a.juridiction_audience_id = ?';
             $params[] = (int) $filters['juridiction_id'];
         }
         if (! empty($filters['date_audience'])) {
-            $sql .= ' AND a.date_audience::date = ?::date';
+            $from .= ' AND a.date_audience::date = ?::date';
             $params[] = $filters['date_audience'];
         }
         if (! empty($filters['statut_audience_id'])) {
-            $sql .= ' AND a.statut_audience_id = ?';
+            $from .= ' AND a.statut_audience_id = ?';
             $params[] = (int) $filters['statut_audience_id'];
         }
 
-        $sql .= ' ORDER BY a.date_audience DESC NULLS LAST, a.heure_audience DESC NULLS LAST, a.audience_id DESC';
+        $search = $pager->searchClause([
+            'j.nom_juridiction',
+            'nj.desc_niveau_juridiction',
+            'a.lieu_audience',
+            'sa.description_statut_audience',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateFromWhere(
+            $select,
+            $from . $search['sql'],
+            $search['params'],
+            'ORDER BY a.date_audience DESC NULLS LAST, a.heure_audience DESC NULLS LAST, a.audience_id DESC'
+        );
     }
 
     /**
@@ -166,7 +176,7 @@ class AudienceModel extends Model
             $params[] = $juridictionId;
         }
 
-        $sql .= ' ORDER BY p.plainte_id, c.date_audience DESC NULLS LAST, c.convocation_id DESC';
+        $sql .= ' ORDER BY p.plainte_id, c.date_audience DESC NULLS LAST, c.convocation_id DESC LIMIT 80';
 
         return $this->db->query($sql, $params)->getResultArray();
     }

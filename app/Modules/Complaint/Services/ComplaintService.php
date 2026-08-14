@@ -2,6 +2,7 @@
 
 namespace Modules\Complaint\Services;
 
+use App\Libraries\ListPager;
 use Modules\Complaint\Models\PlainteModel;
 
 class ComplaintService
@@ -16,81 +17,97 @@ class ComplaintService
     /**
      * Communal court complaints for dashboard and My Complaints lists.
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listCommunalComplaints(): array
+    public function listCommunalComplaints(?int $personneId = null, ?ListPager $pager = null): array
     {
+        if ($personneId !== null && $personneId < 1) {
+            return ListPager::empty();
+        }
+
         try {
-            $rows = $this->plaintes->listByJurisdictionLevel(1);
+            $page = $this->plaintes->listByJurisdictionLevel(1, $personneId, $pager);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load communal complaints: {message}', [
                 'message' => $e->getMessage(),
             ]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map([$this, 'mapListRow'], $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapListRow($row));
     }
 
     /**
      * Provincial court complaints for dashboard and provincial appeal list.
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listProvincialComplaints(): array
+    public function listProvincialComplaints(?int $personneId = null, ?ListPager $pager = null): array
     {
+        if ($personneId !== null && $personneId < 1) {
+            return ListPager::empty();
+        }
+
         try {
-            $rows = $this->plaintes->listProvincialWithParent();
+            $page = $this->plaintes->listProvincialWithParent($personneId, $pager);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load provincial complaints: {message}', [
                 'message' => $e->getMessage(),
             ]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map([$this, 'mapAppealListRow'], $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapAppealListRow($row));
     }
 
     /**
      * Regional court complaints for dashboard and regional appeal list.
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listRegionalComplaints(): array
+    public function listRegionalComplaints(?int $personneId = null, ?ListPager $pager = null): array
     {
+        if ($personneId !== null && $personneId < 1) {
+            return ListPager::empty();
+        }
+
         try {
-            $rows = $this->plaintes->listRegionalWithParent();
+            $page = $this->plaintes->listRegionalWithParent($personneId, $pager);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load regional complaints: {message}', [
                 'message' => $e->getMessage(),
             ]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map([$this, 'mapAppealListRow'], $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapAppealListRow($row));
     }
 
     /**
      * Ministry of Justice complaints for dashboard and ministry appeal list.
      *
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listMinistryComplaints(): array
+    public function listMinistryComplaints(?int $personneId = null, ?ListPager $pager = null): array
     {
+        if ($personneId !== null && $personneId < 1) {
+            return ListPager::empty();
+        }
+
         try {
-            $rows = $this->plaintes->listMinistryWithParent();
+            $page = $this->plaintes->listMinistryWithParent($personneId, $pager);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load ministry complaints: {message}', [
                 'message' => $e->getMessage(),
             ]);
 
-            return [];
+            return ListPager::empty();
         }
 
-        return array_map([$this, 'mapAppealListRow'], $rows);
+        return ListPager::mapItems($page, fn (array $row): array => $this->mapAppealListRow($row));
     }
 
     /**
@@ -98,7 +115,7 @@ class ComplaintService
      *
      * @return array{total:int,pending:int,in_progress:int,resolved:int}
      */
-    public function statsForJurisdictionLevel(int $niveauJuridictionId): array
+    public function statsForJurisdictionLevel(int $niveauJuridictionId, ?int $personneId = null): array
     {
         $stats = [
             'total'       => 0,
@@ -107,8 +124,12 @@ class ComplaintService
             'resolved'    => 0,
         ];
 
+        if ($personneId !== null && $personneId < 1) {
+            return $stats;
+        }
+
         try {
-            $rows = $this->plaintes->statusCountsByJurisdictionLevel($niveauJuridictionId);
+            $rows = $this->plaintes->statusCountsByJurisdictionLevel($niveauJuridictionId, $personneId);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to load complaint stats for level {level}: {message}', [
                 'level'   => (string) $niveauJuridictionId,
@@ -123,6 +144,27 @@ class ComplaintService
             $bucket = $this->statusBucket((string) ($row['description_statut_plainte'] ?? ''));
             $stats['total'] += $count;
             $stats[$bucket] += $count;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $items
+     * @return array{total:int,pending:int,in_progress:int,resolved:int}
+     */
+    public function statsFromList(array $items): array
+    {
+        $stats = [
+            'total'       => count($items),
+            'pending'     => 0,
+            'in_progress' => 0,
+            'resolved'    => 0,
+        ];
+
+        foreach ($items as $item) {
+            $bucket = $this->statusBucket((string) ($item['status'] ?? ''));
+            $stats[$bucket]++;
         }
 
         return $stats;

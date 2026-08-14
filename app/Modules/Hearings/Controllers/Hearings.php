@@ -2,6 +2,7 @@
 
 namespace Modules\Hearings\Controllers;
 
+use App\Libraries\JurisdictionAccess;
 use Modules\Administration\Models\ProfilModel;
 use Modules\Complaint\Models\PlainteRolePersonneModel;
 use Modules\CourtJurisdiction\Models\CollineModel;
@@ -16,39 +17,44 @@ use Modules\Hearings\Services\BackofficeHearingService;
 class Hearings extends \App\Controllers\BaseController
 {
     private BackofficeHearingService $service;
+    private JurisdictionAccess $access;
 
     public function __construct()
     {
         $this->service = new BackofficeHearingService();
+        $this->access  = new JurisdictionAccess();
     }
 
     public function index()
     {
-        $filters = [
+        $filters = $this->access->scopeFilters([
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'province_id'           => $this->request->getGet('province_id'),
             'commune_id'            => $this->request->getGet('commune_id'),
             'juridiction_id'        => $this->request->getGet('juridiction_id'),
             'date_audience'         => $this->request->getGet('date_audience'),
             'statut_audience_id'    => $this->request->getGet('statut_audience_id'),
-        ];
+        ]);
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
         $niveauId   = (int) ($filters['niveau_juridiction_id'] ?? 0);
 
+        $listing    = $this->service->list($filters);
+
         return view('Modules\Hearings\Views\hearings\index', [
             'title'         => lang('Backoffice.hrg_title'),
             'active'        => 'hearings-list',
-            'items'         => $this->service->list($filters),
+            'items'         => $listing['items'],
+            'pager'         => $listing,
             'filters'       => $filters,
             'levels'        => (new NiveauJuridictionModel())->options(),
             'provinces'     => (new ProvinceModel())->options(),
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
-            ]),
+            ])),
             'statuses' => (new StatutAudienceModel())->options(),
             'user'     => $this->sampleUser(),
         ]);
@@ -82,18 +88,26 @@ class Hearings extends \App\Controllers\BaseController
             'communes'      => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
             'zones'         => $communeId ? (new ZoneModel())->optionsByCommune($communeId) : [],
             'collines'      => $zoneId ? (new CollineModel())->optionsByZone($zoneId) : [],
-            'jurisdictions' => (new JuridictionModel())->options([
+            'jurisdictions' => $this->access->scopeJurisdictionOptions((new JuridictionModel())->options([
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
-            ]),
-            'complaints' => $this->service->eligibleComplaintOptions($juridictionId ?: null),
+            ])),
+            'complaints' => $this->service->eligibleComplaintOptions(
+                $this->access->isAdministrator()
+                    ? ($juridictionId ?: null)
+                    : ($this->access->jurisdictionId() ?: -1)
+            ),
             'user'       => $this->sampleUser(),
         ]);
     }
 
     public function store()
     {
+        if (! $this->access->canAccessJurisdiction((int) $this->request->getPost('juridiction_audience_id'))) {
+            return redirect()->back()->withInput()->with('error', lang('Backoffice.login_err_unauthorized_access'));
+        }
+
         $result = $this->service->create($this->request->getPost());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.hrg_err_save')]);
@@ -104,6 +118,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function show(int $id)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $details = $this->service->details($id);
         if (! $details) {
             return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
@@ -118,6 +136,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function assignments(int $id)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $hearing = $this->service->find($id);
         if (! $hearing) {
             return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
@@ -137,6 +159,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function storeAssignment(int $id)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $result = $this->service->createAssignment($id, $this->request->getPost());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.hrg_err_assignment_save')]);
@@ -147,6 +173,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function updateAssignment(int $id, int $assignmentId)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $result = $this->service->updateAssignment($id, $assignmentId, $this->request->getPost());
         if (! ($result['ok'] ?? false)) {
             return redirect()->back()->withInput()->with('errors', $result['errors'] ?? [lang('Backoffice.hrg_err_assignment_save')]);
@@ -157,6 +187,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function toggleAssignment(int $id, int $assignmentId)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $result = $this->service->toggleAssignment($id, $assignmentId);
         if (! ($result['ok'] ?? false)) {
             return redirect()->to(site_url('backoffice/hearings/' . $id . '/assignments'))
@@ -171,6 +205,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function process(int $id)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $hearing = $this->service->find($id);
         if (! $hearing) {
             return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
@@ -200,6 +238,10 @@ class Hearings extends \App\Controllers\BaseController
 
     public function storeProcess(int $id)
     {
+        if (! $this->access->canAccessHearing($id)) {
+            return redirect()->to(site_url('backoffice/hearings'))->with('error', lang('Backoffice.hrg_err_not_found'));
+        }
+
         $files = $this->request->getFiles();
         $result = $this->service->process($id, $this->request->getPost(), $files);
         if (! ($result['ok'] ?? false)) {
@@ -212,6 +254,12 @@ class Hearings extends \App\Controllers\BaseController
     public function eligibleComplaints()
     {
         $juridictionId = (int) ($this->request->getGet('juridiction_id') ?? 0);
+        if (! $this->access->isAdministrator()) {
+            $juridictionId = $this->access->jurisdictionId();
+            if ($juridictionId < 1) {
+                return $this->response->setStatusCode(403)->setJSON(['ok' => false, 'options' => []]);
+            }
+        }
 
         return $this->response->setJSON([
             'ok'      => true,

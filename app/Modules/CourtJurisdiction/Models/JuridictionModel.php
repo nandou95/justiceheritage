@@ -2,6 +2,7 @@
 
 namespace Modules\CourtJurisdiction\Models;
 
+use App\Libraries\ListPager;
 use CodeIgniter\Model;
 
 class JuridictionModel extends Model
@@ -33,10 +34,11 @@ class JuridictionModel extends Model
      *   niveau_juridiction_id?: int|null,
      *   is_active?: bool|null
      * } $filters
-     * @return list<array<string, mixed>>
+     * @return array{items:list<array<string, mixed>>,total:int,page:int,per_page:int,pages:int,q:string}
      */
-    public function listWithRelations(array $filters = []): array
+    public function listWithRelations(array $filters = [], ?ListPager $pager = null): array
     {
+        $pager ??= ListPager::fromRequest();
         $sql = <<<'SQL'
             SELECT
                 j.juridiction_id,
@@ -92,9 +94,21 @@ class JuridictionModel extends Model
                 : ' AND j.is_active = FALSE';
         }
 
-        $sql .= ' ORDER BY j.nom_juridiction ASC';
+        $search = $pager->searchClause([
+            'j.code_juridiction',
+            'j.nom_juridiction',
+            'nj.desc_niveau_juridiction',
+            'lp.province_name',
+            'lc.commune_name',
+            'j.email',
+            'j.telephone',
+        ], $params);
 
-        return $this->db->query($sql, $params)->getResultArray();
+        return $pager->paginateSql(
+            $sql . $search['sql'],
+            $search['params'],
+            'ORDER BY j.nom_juridiction ASC'
+        );
     }
 
     /**
@@ -156,7 +170,8 @@ class JuridictionModel extends Model
     {
         $builder = $this->builder()
             ->select('juridiction_id, code_juridiction, nom_juridiction, niveau_juridiction_id, province_id, commune_id')
-            ->orderBy('nom_juridiction', 'ASC');
+            ->orderBy('nom_juridiction', 'ASC')
+            ->limit(500);
 
         if (($filters['active_only'] ?? true) === true) {
             $builder->where('(is_active IS NULL OR is_active = TRUE)', null, false);

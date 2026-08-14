@@ -33,10 +33,13 @@ class Users extends \App\Controllers\BaseController
 
         $provinceId = (int) ($filters['province_id'] ?? 0);
 
+        $listing    = $this->users->listUsers($filters);
+
         return view('Modules\Administration\Views\users\index', [
             'title'           => lang('Backoffice.users_title'),
             'active'          => 'users',
-            'users'           => $this->users->listUsers($filters),
+            'users'           => $listing['items'],
+            'pager'           => $listing,
             'filters'         => $filters,
             'provinces'       => (new ProvinceModel())->options(),
             'communes'        => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
