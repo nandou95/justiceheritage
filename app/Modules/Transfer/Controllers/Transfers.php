@@ -7,6 +7,7 @@ use Modules\Administration\Models\JuridictionModel;
 use Modules\Administration\Models\NiveauJuridictionModel;
 use Modules\CourtJurisdiction\Models\CommuneModel;
 use Modules\CourtJurisdiction\Models\ProvinceModel;
+use Modules\Complaint\Models\PlainteModel;
 use Modules\Transfer\Models\StatutTransfertDossierModel;
 use Modules\Transfer\Services\BackofficeTransferService;
 
@@ -76,6 +77,7 @@ class Transfers extends \App\Controllers\BaseController
         $sourceProvince = (int) (old('province_source_id') ?: 0);
         $sourceCommune  = (int) (old('commune_source_id') ?: 0);
         $sourceCourt    = (int) (old('juridiction_source_id') ?: 0);
+        $plainteId      = (int) (old('plainte_id') ?: 0);
         $destProvince   = (int) (old('province_dest_id') ?: 0);
         $destCommune    = (int) (old('commune_dest_id') ?: 0);
         $destNiveau     = null;
@@ -83,13 +85,23 @@ class Transfers extends \App\Controllers\BaseController
         $complaints     = [];
 
         if ($sourceCourt) {
+            $complaints = $this->service->eligibleComplaints($sourceCourt);
+            $typeId = 0;
+            if ($plainteId > 0) {
+                foreach ($complaints as $complaint) {
+                    if ((int) ($complaint['id'] ?? 0) === $plainteId) {
+                        $typeId = (int) ($complaint['type_plainte_id'] ?? 0);
+                        break;
+                    }
+                }
+            }
             $pack       = $this->service->destinationCourtsFor($sourceCourt, [
-                'province_id' => $destProvince ?: null,
-                'commune_id'  => $destCommune ?: null,
+                'province_id'     => $destProvince ?: null,
+                'commune_id'      => $destCommune ?: null,
+                'type_plainte_id' => $typeId ?: null,
             ]);
             $destNiveau = $pack['next_niveau_id'];
             $destCourts = $pack['options'];
-            $complaints = $this->service->eligibleComplaints($sourceCourt);
         }
 
         $courts = new JuridictionModel();
@@ -218,6 +230,7 @@ class Transfers extends \App\Controllers\BaseController
         $pack     = $this->service->destinationCourtsFor($sourceId, [
             'province_id' => $this->request->getGet('province_id') ?: null,
             'commune_id'  => $this->request->getGet('commune_id') ?: null,
+            'type_plainte_id' => (int) (((new PlainteModel())->find((int) $this->request->getGet('plainte_id')))['type_plainte_id'] ?? 0),
         ]);
 
         return $this->response->setJSON($pack);

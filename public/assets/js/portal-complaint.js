@@ -90,24 +90,7 @@
       fillSelect(statusFilter, options, statusFilter.options[0]?.textContent || "");
     };
 
-    const includeSearch = () => {
-      const q = document.getElementById("portal-cmp-table-search");
-      if (!q) {
-        return;
-      }
-      let hidden = cmpFilters.querySelector('input[name="q"][data-bo-q-sync]');
-      if (!hidden) {
-        hidden = document.createElement("input");
-        hidden.type = "hidden";
-        hidden.name = "q";
-        hidden.dataset.boQSync = "1";
-        cmpFilters.appendChild(hidden);
-      }
-      hidden.value = q.value.trim();
-    };
-
     const submitFilters = () => {
-      includeSearch();
       cmpFilters.submit();
     };
 

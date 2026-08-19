@@ -28,7 +28,7 @@ return [
 
     'subject_2fa'                => 'Votre code de vérification JusticeHeritage',
     'two_factor_body'            => 'Utilisez ce code de vérification à usage unique pour terminer votre connexion à JusticeHeritage.',
-    'two_factor_validity'        => 'Ce code est valable pendant 1 minute.',
+    'two_factor_validity'        => 'Ce code est valable pendant 5 minutes.',
     'two_factor_warning'         => 'Ne partagez ce code de vérification avec personne.',
     'two_factor_footer'          => 'Si vous n’avez pas tenté de vous connecter, ignorez ce message et sécurisez votre compte.',
 

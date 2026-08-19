@@ -8,6 +8,7 @@ use Modules\CourtJurisdiction\Models\JuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 use Modules\CourtJurisdiction\Models\ProvinceModel;
 use Modules\CourtJurisdiction\Services\CourtJurisdictionConfigService;
+use Modules\Complaint\Models\TypePlainteModel;
 
 class CourtJurisdictionConfigs extends \App\Controllers\BaseController
 {
@@ -25,6 +26,7 @@ class CourtJurisdictionConfigs extends \App\Controllers\BaseController
             'commune_id'            => $this->request->getGet('commune_id'),
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'status'                => $this->request->getGet('status'),
+            'type_plainte_id'       => $this->request->getGet('type_plainte_id'),
         ];
         $provinceId = (int) ($filters['province_id'] ?? 0);
 
@@ -37,6 +39,7 @@ class CourtJurisdictionConfigs extends \App\Controllers\BaseController
             'communes'  => $provinceId ? (new CommuneModel())->optionsByProvince($provinceId) : [],
             'niveaux'   => (new NiveauJuridictionModel())->options(),
             'courts'    => (new JuridictionModel())->options(['active_only' => true]),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'user'      => $this->sampleUser(),
         ]);
     }
@@ -77,7 +80,8 @@ class CourtJurisdictionConfigs extends \App\Controllers\BaseController
     public function parentLevel(): ResponseInterface
     {
         $niveauId = (int) $this->request->getGet('niveau_juridiction_id');
-        $parentId = $niveauId ? $this->service->parentLevelFor($niveauId) : null;
+        $typeId = (int) $this->request->getGet('type_plainte_id');
+        $parentId = ($niveauId && $typeId) ? $this->service->parentLevelFor($niveauId, $typeId) : null;
 
         return $this->response->setJSON([
             'ok'                           => true,

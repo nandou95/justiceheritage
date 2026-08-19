@@ -49,6 +49,12 @@ $routes->group('backoffice', ['namespace' => 'Modules\\Complaint\\Controllers'],
     $routes->post('document-types/(:num)', 'DocumentTypes::update/$1');
     $routes->post('document-types/(:num)/toggle-status', 'DocumentTypes::toggleStatus/$1');
 
+    // Complaint types
+    $routes->get('complaint-types', 'ComplaintTypes::index');
+    $routes->post('complaint-types', 'ComplaintTypes::store');
+    $routes->post('complaint-types/(:num)', 'ComplaintTypes::update/$1');
+    $routes->post('complaint-types/(:num)/toggle-status', 'ComplaintTypes::toggleStatus/$1');
+
     // Complaints
     $routes->get('complaints', 'Complaints::index');
     $routes->get('complaints/create', 'Complaints::create');

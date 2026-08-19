@@ -11,6 +11,7 @@ use Modules\Complaint\Models\PlainteRolePersonneModel;
 use Modules\Complaint\Models\RolePersonneModel;
 use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\Complaint\Services\BackofficeComplaintService;
 use Modules\CourtJurisdiction\Models\CollineModel;
 use Modules\CourtJurisdiction\Models\CommuneModel;
@@ -39,6 +40,7 @@ class Complaints extends \App\Controllers\BaseController
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'juridiction_id'        => $this->request->getGet('juridiction_id'),
             'statut_plainte_id'     => $this->request->getGet('statut_plainte_id'),
+            'type_plainte_id'       => $this->request->getGet('type_plainte_id'),
             'date_depot'            => $this->request->getGet('date_depot'),
         ]);
 
@@ -62,6 +64,7 @@ class Complaints extends \App\Controllers\BaseController
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
             ])),
             'statuses' => (new StatutPlainteModel())->options($niveauId > 0 ? $niveauId : null, false),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'user'     => $this->sampleUser(),
         ]);
     }
@@ -75,6 +78,7 @@ class Complaints extends \App\Controllers\BaseController
             'record'   => $this->emptyRecord(),
             'parcels'  => old('parcels') ?: [['localisation_parcelle' => '', 'superficie_maitre_carreau' => '', 'province_parcelle_id' => '', 'commune_parcelle_id' => '', 'zone_parcelle_id' => '', 'colline_parcelle_id' => '']],
             'docTypes' => [],
+            'complaintTypes' => (new TypePlainteModel())->options(true),
             'user'     => $this->sampleUser(),
         ]));
     }
@@ -272,6 +276,7 @@ class Complaints extends \App\Controllers\BaseController
         $provinceId = (int) (old('province_id') ?: ($record['province_id'] ?? 0));
         $communeId  = (int) (old('commune_id') ?: ($record['commune_id'] ?? 0));
         $niveauId   = (int) (old('niveau_juridiction_id') ?: ($record['niveau_juridiction_id'] ?? 0));
+        $typeId     = (int) (old('type_plainte_id') ?: ($record['type_plainte_id'] ?? 0));
 
         // Complaints may only be filed at first-instance levels (is_recours = false).
         $levels = (new NiveauJuridictionModel())->options(false);
@@ -305,8 +310,10 @@ class Complaints extends \App\Controllers\BaseController
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
+                'type_plainte_id'        => $typeId ?: null,
             ])),
             'people'     => (new PersonneModel())->optionsForForm($ids),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'hasWitness' => (new RolePersonneModel())->findWitnessId() !== null,
             'allZones'   => [],
             'allCollines'=> [],
@@ -326,6 +333,7 @@ class Complaints extends \App\Controllers\BaseController
             'province_id'           => old('province_id'),
             'commune_id'            => old('commune_id'),
             'juridiction_id'        => old('juridiction_id'),
+            'type_plainte_id'       => old('type_plainte_id'),
             'complainant_ids'       => old('complainant_ids') ?: [],
             'defendant_ids'         => old('defendant_ids') ?: [],
             'witness_ids'           => old('witness_ids') ?: [],

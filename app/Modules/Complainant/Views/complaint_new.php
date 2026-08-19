@@ -141,6 +141,16 @@ $partySelect = static function (
                     <legend class="bo-form-section-title"><?= esc(lang('Portal.new_wizard_step1_title')) ?></legend>
                     <p class="bo-wizard-step-lead"><?= esc(lang('Portal.new_wizard_step1_lead')) ?></p>
                     <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="type_plainte_id"><?= esc(lang('Backoffice.cmp_field_type')) ?> *</label>
+                            <select class="form-select" id="type_plainte_id" name="type_plainte_id" required data-review-label>
+                                <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
+                                <?php foreach ($complaintTypes as $opt): ?>
+                                    <option value="<?= esc($opt['id']) ?>" <?= (string) $val($record, 'type_plainte_id') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div>
+                        </div>
                         <div class="col-12">
                             <label class="form-label" for="objet"><?= esc(lang('Backoffice.cmp_field_objet')) ?> *</label>
                             <input class="form-control" id="objet" name="objet" value="<?= esc($val($record, 'objet')) ?>" required maxlength="255" data-review-label>
@@ -401,7 +411,6 @@ $partySelect = static function (
 <?= $this->endSection() ?>
 
 <?= $this->section('styles') ?>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <link rel="stylesheet" href="<?= public_asset('assets/css/backoffice.css') ?>">
 <?= $this->endSection() ?>
 

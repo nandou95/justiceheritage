@@ -28,7 +28,7 @@ return [
 
     'subject_2fa'                => 'Your JusticeHeritage Verification Code',
     'two_factor_body'            => 'Use this one-time verification code to finish signing in to JusticeHeritage.',
-    'two_factor_validity'        => 'This code is valid for 1 minute.',
+    'two_factor_validity'        => 'This code is valid for 5 minutes.',
     'two_factor_warning'         => 'Do not share this verification code with anyone.',
     'two_factor_footer'          => 'If you did not try to sign in, ignore this message and secure your account.',
 

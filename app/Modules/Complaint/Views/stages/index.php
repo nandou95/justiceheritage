@@ -19,7 +19,7 @@
     <form class="bo-filters" method="get" action="<?= site_url('backoffice/complaint-stages') ?>">
         <?= view('partials/bo_filters_head', [
             'filters' => array_merge($filters ?? [], ['status' => $filters['status'] ?? $status ?? '']),
-            'filterKeys' => ['niveau_juridiction_id', 'status'],
+            'filterKeys' => ['type_plainte_id', 'niveau_juridiction_id', 'status'],
             'resetUrl' => site_url('backoffice/complaint-stages'),
             'lead' => lang('Backoffice.filters_lead'),
         ]) ?>
@@ -27,6 +27,15 @@
             <div class="bo-filter-group">
                 <p class="bo-filter-group-title"><i class="bi bi-building" aria-hidden="true"></i> <?= esc(lang('Backoffice.filter_group_court')) ?></p>
                 <div class="bo-filter-fields">
+                    <div class="bo-filter-field">
+                        <label class="form-label"><?= esc(lang('Backoffice.cmp_field_type')) ?></label>
+                        <select class="form-select" name="type_plainte_id">
+                            <option value=""><?= esc(lang('Backoffice.filter_all')) ?></option>
+                            <?php foreach ($complaintTypes as $opt): ?>
+                                <option value="<?= esc($opt['id']) ?>" <?= (string) ($filters['type_plainte_id'] ?? '') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div class="bo-filter-field">
                         <label class="form-label"><?= esc(lang('Backoffice.filter_jurisdiction_level')) ?></label>
                         <select class="form-select" name="niveau_juridiction_id">
@@ -65,6 +74,7 @@
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.cs_col_description')) ?></th>
+                    <th><?= esc(lang('Backoffice.cmp_field_type')) ?></th>
                     <th><?= esc(lang('Backoffice.cs_col_profiles')) ?></th>
                     <th><?= esc(lang('Backoffice.cs_col_actions_count')) ?></th>
                     <th><?= esc(lang('Backoffice.cs_col_level')) ?></th>
@@ -78,6 +88,7 @@
             <?php foreach ($items as $row): ?>
                 <tr>
                     <td><?= esc($row['description']) ?></td>
+                    <td><?= esc($row['complaint_type']) ?></td>
                     <td>
                         <button type="button" class="btn btn-link p-0 bo-count-link" data-bo-cs-profiles data-id="<?= (int) $row['id'] ?>" data-name="<?= esc($row['description'], 'attr') ?>">
                             <?= (int) $row['profiles_count'] ?>

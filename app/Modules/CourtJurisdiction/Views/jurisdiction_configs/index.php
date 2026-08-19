@@ -17,11 +17,17 @@
     <form class="bo-filters" method="get" action="<?= site_url('backoffice/court-jurisdiction-configs') ?>" data-bo-cjc-filters data-api-communes="<?= esc(site_url('api/communes'), 'attr') ?>">
         <?= view('partials/bo_filters_head', [
             'filters' => $filters,
-            'filterKeys' => ['province_id', 'commune_id', 'niveau_juridiction_id', 'status'],
+            'filterKeys' => ['type_plainte_id', 'province_id', 'commune_id', 'niveau_juridiction_id', 'status'],
             'resetUrl' => site_url('backoffice/court-jurisdiction-configs'),
             'lead' => lang('Backoffice.filters_lead'),
         ]) ?>
         <div class="bo-filters-body">
+            <div class="bo-filter-group"><div class="bo-filter-fields"><div class="bo-filter-field">
+                <label class="form-label"><?= esc(lang('Backoffice.cmp_field_type')) ?></label>
+                <select class="form-select" name="type_plainte_id"><option value=""><?= esc(lang('Backoffice.filter_all')) ?></option>
+                    <?php foreach ($complaintTypes as $opt): ?><option value="<?= esc($opt['id']) ?>" <?= (string) ($filters['type_plainte_id'] ?? '') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option><?php endforeach; ?>
+                </select>
+            </div></div></div>
             <div class="bo-filter-group">
                 <p class="bo-filter-group-title"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= esc(lang('Backoffice.filter_group_location')) ?></p>
                 <div class="bo-filter-fields">
@@ -73,6 +79,7 @@
         <table class="table table-hover bo-table jh-datatable w-100" id="cjc-table" data-page-length="10" data-order-col="0" data-order-dir="asc" data-dom="lrtip">
             <thead><tr>
                 <th><?= esc(lang('Backoffice.cjc_col_court')) ?></th>
+                <th><?= esc(lang('Backoffice.cmp_field_type')) ?></th>
                 <th><?= esc(lang('Backoffice.cjc_col_parent')) ?></th>
                 <th><?= esc(lang('Backoffice.cjc_col_status')) ?></th>
                 <th data-orderable="false" data-searchable="false"><?= esc(lang('Backoffice.col_actions')) ?></th>
@@ -81,12 +88,14 @@
             <?php foreach ($items as $row): ?>
                 <tr>
                     <td><?= esc($row['court']) ?></td>
+                    <td><?= esc($row['complaint_type']) ?></td>
                     <td><?= esc($row['parent_court']) ?></td>
                     <td><span class="bo-status-pill <?= $row['is_active'] ? 'is-active' : 'is-inactive' ?>"><?= esc($row['status']) ?></span></td>
                     <td><div class="bo-action-group">
                         <?php if (can_access('backoffice/court-jurisdiction-configs/edit')): ?>
                         <button class="btn btn-bo-icon" type="button" data-bo-cjc-edit
                             data-id="<?= esc($row['id']) ?>"
+                            data-type-plainte="<?= esc($row['type_plainte_id']) ?>"
                             data-juridiction-id="<?= esc($row['juridiction_id']) ?>"
                             data-parent-id="<?= esc($row['juridiction_parent_id']) ?>"
                             data-province-id="<?= esc($row['province_id'] ?? '') ?>"
@@ -120,6 +129,11 @@
             <div class="modal-header"><h2 class="modal-title fs-5" id="cjcFormTitle"><?= esc(lang('Backoffice.cjc_new')) ?></h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
             <div class="modal-body">
                 <div class="row g-3">
+                    <div class="col-12"><label class="form-label" for="cjc_type_plainte"><?= esc(lang('Backoffice.cmp_field_type')) ?> *</label>
+                        <select class="form-select" id="cjc_type_plainte" name="type_plainte_id" required>
+                            <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
+                            <?php foreach ($complaintTypes as $opt): ?><option value="<?= esc($opt['id']) ?>"><?= esc($opt['label']) ?></option><?php endforeach; ?>
+                        </select><div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div></div>
                     <div class="col-md-6"><label class="form-label"><?= esc(lang('Backoffice.cjc_field_province')) ?> *</label>
                         <select class="form-select" id="cjc_province" name="province_juridiction_id" data-cjc="province" required>
                             <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>

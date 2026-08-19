@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= esc($title ?? lang('Backoffice.app_name')) ?></title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/outfit-latin-400.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/fraunces-latin-600.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="<?= public_asset('assets/css/fonts.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/vendor/bootstrap/bootstrap.min.css') ?>">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="<?= public_asset('assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/vendor/datatables/dataTables.bootstrap5.min.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/css/backoffice.css') ?>">
     <?= $this->renderSection('styles') ?>
@@ -22,19 +22,7 @@
     $unreadNotifications = [];
 
     if ($currentUserId > 0) {
-        try {
-            $topbarProfile = (new \Modules\Administration\Models\UtilisateurModel())->findWithRelations($currentUserId);
-        } catch (Throwable $e) {
-            $topbarProfile = null;
-        }
-        try {
-            $inbox = new \Modules\Notification\Services\InboxNotificationService();
-            $unreadCount = $inbox->unreadCount($currentUserId);
-            $unreadNotifications = $inbox->unreadForUser($currentUserId, 8);
-        } catch (Throwable $e) {
-            $unreadCount = 0;
-            $unreadNotifications = [];
-        }
+        $topbarProfile = \App\Libraries\BackofficeAuth::cachedTopbarProfile($currentUserId);
     }
 
     $sessionUser = session('backoffice_user');
@@ -345,6 +333,7 @@
     <script src="<?= public_asset('assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
     <script src="<?= public_asset('assets/vendor/datatables/dataTables.min.js') ?>"></script>
     <script src="<?= public_asset('assets/vendor/datatables/dataTables.bootstrap5.min.js') ?>"></script>
+    <script src="<?= public_asset('assets/js/session-guard.js') ?>"></script>
     <script src="<?= public_asset('assets/js/backoffice.js') ?>"></script>
     <?= $this->renderSection('scripts') ?>
 </body>

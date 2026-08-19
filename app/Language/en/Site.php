@@ -243,7 +243,7 @@ return [
     'login_visual_text'  => 'Your complaint journey stays confidential from communal filing through final regional appeal.',
     'login_2fa_title'    => 'Two-factor verification — JusticeHeritage',
     'login_2fa_h1'       => 'Enter verification code',
-    'login_2fa_lead'     => 'We sent a 6-digit code to {0}. It is valid for 1 minute.',
+    'login_2fa_lead'     => 'We sent a 6-digit code to {0}. It is valid for 5 minutes.',
     'login_2fa_code'     => 'Verification code',
     'login_2fa_submit'   => 'Verify and sign in',
     'login_2fa_resend'   => 'Request a new code',
@@ -255,5 +255,6 @@ return [
     'login_err_max_attempts'   => 'Too many incorrect attempts. Please sign in again.',
     'login_err_session'        => 'Your verification session has expired. Please sign in again.',
     'login_err_required'       => 'Please sign in to access the complainant portal.',
+    'login_err_idle_timeout'   => 'Your session has expired due to inactivity. Please sign in again.',
     'login_code_sent'          => 'A new verification code has been sent to your email.',
 ];

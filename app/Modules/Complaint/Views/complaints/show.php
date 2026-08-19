@@ -22,6 +22,7 @@
             <h2><?= esc(lang('Backoffice.cmp_section_general')) ?></h2>
             <dl class="bo-detail-list">
                 <div><dt><?= esc(lang('Backoffice.cmp_col_case')) ?></dt><dd><?= esc($record['numero_dossier'] ?? '—') ?></dd></div>
+                <div><dt><?= esc(lang('Backoffice.cmp_field_type')) ?></dt><dd><?= esc($record['description_type_plainte'] ?? '—') ?></dd></div>
                 <div><dt><?= esc(lang('Backoffice.cmp_field_objet')) ?></dt><dd><?= esc($record['objet'] ?? '—') ?></dd></div>
                 <div><dt><?= esc(lang('Backoffice.cmp_field_description')) ?></dt><dd><?= esc($record['description'] ?? '—') ?></dd></div>
                 <div><dt><?= esc(lang('Backoffice.cmp_col_filing')) ?></dt><dd><?= esc($record['date_depot'] ?? '—') ?></dd></div>

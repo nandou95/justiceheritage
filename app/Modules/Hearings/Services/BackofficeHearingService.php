@@ -598,11 +598,19 @@ class BackofficeHearingService
             return;
         }
 
-        $row = $this->stageConfig->builder()
-            ->select('etape_plainte_suivant_id')
-            ->where('etape_plainte_actuel_id', $current)
-            ->where('(is_active IS NULL OR is_active = TRUE)', null, false)
-            ->orderBy('configuration_etape_plainte_id', 'ASC')
+        $typeId = (int) ($complaint['type_plainte_id'] ?? 0);
+        if ($typeId < 1) {
+            return;
+        }
+
+        $row = $this->stageConfig->db->table('plainte.configuration_etape_plainte AS c')
+            ->select('c.etape_plainte_suivant_id')
+            ->join('plainte.etape_plainte AS next_e', 'next_e.etape_plainte_id = c.etape_plainte_suivant_id')
+            ->where('c.etape_plainte_actuel_id', $current)
+            ->where('c.type_plainte_id', $typeId)
+            ->where('next_e.type_plainte_id', $typeId)
+            ->where('(c.is_active IS NULL OR c.is_active = TRUE)', null, false)
+            ->orderBy('c.configuration_etape_plainte_id', 'ASC')
             ->get(1)
             ->getRowArray();
 

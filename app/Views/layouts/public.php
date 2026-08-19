@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="<?= esc($metaDescription ?? lang('Site.home_meta')) ?>">
     <title><?= esc($title ?? 'JusticeHeritage') ?></title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/outfit-latin-400.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/fraunces-latin-600.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="<?= public_asset('assets/css/fonts.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/css/public.css') ?>">
 </head>

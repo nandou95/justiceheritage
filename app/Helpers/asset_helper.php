@@ -3,6 +3,7 @@
 /**
  * Public asset URL rooted at the front controller directory (…/public/).
  * Works under XAMPP subfolders even when app.baseURL is misconfigured.
+ * Appends a filemtime query so browsers cache until the file actually changes.
  */
 if (! function_exists('public_asset')) {
     function public_asset(string $path = ''): string
@@ -13,9 +14,16 @@ if (! function_exists('public_asset')) {
         $basePath = rtrim(str_replace(basename($script), '', $script), '/');
 
         if ($basePath === '' || $basePath === '/') {
-            return '/' . $path;
+            $url = '/' . $path;
+        } else {
+            $url = $basePath . '/' . $path;
         }
 
-        return $basePath . '/' . $path;
+        $full = FCPATH . str_replace('/', DIRECTORY_SEPARATOR, $path);
+        if (is_file($full)) {
+            $url .= (str_contains($url, '?') ? '&' : '?') . 'v=' . filemtime($full);
+        }
+
+        return $url;
     }
 }

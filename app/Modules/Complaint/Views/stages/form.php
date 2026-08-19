@@ -2,6 +2,15 @@
 
 <?= $this->section('styles') ?>
 <link rel="stylesheet" href="<?= public_asset('assets/vendor/tom-select/tom-select.bootstrap5.min.css') ?>">
+<style>
+.bo-cs-flag-card {
+    border: 1px solid var(--bo-border, #e2e8f0);
+    border-radius: 10px;
+    padding: 1rem 1.1rem;
+    background: #fff;
+    height: 100%;
+}
+</style>
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
@@ -24,8 +33,13 @@ if (! is_array($selectedProfiles)) {
     $selectedProfiles = $record['profil_ids'] ?? [];
 }
 $selectedProfiles = array_map('strval', (array) $selectedProfiles);
-$isConvocation = old('is_convocation') !== null ? (bool) old('is_convocation') : filter_var($record['is_convocation'] ?? false, FILTER_VALIDATE_BOOLEAN);
-$isAudience = old('is_audience') !== null ? (bool) old('is_audience') : filter_var($record['is_audience'] ?? false, FILTER_VALIDATE_BOOLEAN);
+$fromOldInput  = old('description_etape_plainte') !== null;
+$isConvocation = $fromOldInput
+    ? db_bool(old('is_convocation'))
+    : db_bool($record['is_convocation'] ?? false);
+$isAudience = $fromOldInput
+    ? db_bool(old('is_audience'))
+    : db_bool($record['is_audience'] ?? false);
 ?>
 
 <section class="bo-crud-head">
@@ -43,6 +57,16 @@ $isAudience = old('is_audience') !== null ? (bool) old('is_audience') : filter_v
     <form class="bo-form needs-validation" method="post" action="<?= esc($action) ?>" novalidate data-bo-cs-form>
         <?= csrf_field() ?>
         <div class="row g-3">
+            <div class="col-12 col-md-6">
+                <label class="form-label" for="type_plainte_id"><?= esc(lang('Backoffice.cmp_field_type')) ?> *</label>
+                <select class="form-select" id="type_plainte_id" name="type_plainte_id" required>
+                    <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
+                    <?php foreach ($complaintTypes as $opt): ?>
+                        <option value="<?= esc($opt['id']) ?>" <?= (string) $val($record, 'type_plainte_id') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div>
+            </div>
             <div class="col-12 col-md-6">
                 <label class="form-label" for="description_etape_plainte"><?= esc(lang('Backoffice.cs_field_description')) ?> *</label>
                 <input class="form-control" type="text" id="description_etape_plainte" name="description_etape_plainte" value="<?= esc($val($record, 'description_etape_plainte')) ?>" required>
@@ -77,16 +101,37 @@ $isAudience = old('is_audience') !== null ? (bool) old('is_audience') : filter_v
                 <div class="form-text"><?= esc(lang('Backoffice.cs_hint_profiles')) ?></div>
                 <div class="invalid-feedback" data-bo-profiles-feedback><?= esc(lang('Backoffice.cs_err_profiles')) ?></div>
             </div>
+            <div class="col-12">
+                <hr class="bo-form-divider">
+                <h2 class="h6 mb-1"><?= esc(lang('Backoffice.cs_flags_title')) ?></h2>
+                <p class="form-text mb-3"><?= esc(lang('Backoffice.cs_flags_lead')) ?></p>
+            </div>
             <div class="col-12 col-md-6">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="is_convocation" name="is_convocation" value="1" <?= $isConvocation ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="is_convocation"><?= esc(lang('Backoffice.cs_field_convocation')) ?></label>
+                <div class="bo-cs-flag-card">
+                    <div class="d-flex align-items-start justify-content-between gap-3">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="is_convocation" name="is_convocation" value="1" <?= $isConvocation ? 'checked' : '' ?> data-bo-flag-switch data-bo-flag-target="cs-flag-convocation">
+                            <label class="form-check-label" for="is_convocation"><?= esc(lang('Backoffice.cs_field_convocation')) ?></label>
+                        </div>
+                        <span id="cs-flag-convocation" class="bo-status-pill <?= $isConvocation ? 'is-active' : 'is-inactive' ?>" data-yes="<?= esc(lang('Backoffice.yes'), 'attr') ?>" data-no="<?= esc(lang('Backoffice.no'), 'attr') ?>">
+                            <?= esc($isConvocation ? lang('Backoffice.yes') : lang('Backoffice.no')) ?>
+                        </span>
+                    </div>
+                    <p class="form-text mb-0 mt-2"><?= esc(lang('Backoffice.cs_hint_convocation')) ?></p>
                 </div>
             </div>
             <div class="col-12 col-md-6">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch" id="is_audience" name="is_audience" value="1" <?= $isAudience ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="is_audience"><?= esc(lang('Backoffice.cs_field_audience')) ?></label>
+                <div class="bo-cs-flag-card">
+                    <div class="d-flex align-items-start justify-content-between gap-3">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="is_audience" name="is_audience" value="1" <?= $isAudience ? 'checked' : '' ?> data-bo-flag-switch data-bo-flag-target="cs-flag-audience">
+                            <label class="form-check-label" for="is_audience"><?= esc(lang('Backoffice.cs_field_audience')) ?></label>
+                        </div>
+                        <span id="cs-flag-audience" class="bo-status-pill <?= $isAudience ? 'is-active' : 'is-inactive' ?>" data-yes="<?= esc(lang('Backoffice.yes'), 'attr') ?>" data-no="<?= esc(lang('Backoffice.no'), 'attr') ?>">
+                            <?= esc($isAudience ? lang('Backoffice.yes') : lang('Backoffice.no')) ?>
+                        </span>
+                    </div>
+                    <p class="form-text mb-0 mt-2"><?= esc(lang('Backoffice.cs_hint_audience')) ?></p>
                 </div>
             </div>
 
@@ -163,7 +208,26 @@ $isAudience = old('is_audience') !== null ? (bool) old('is_audience') : filter_v
 (() => {
   const form = document.querySelector("[data-bo-cs-form]");
   const select = document.querySelector("[data-bo-profile-multiselect]");
-  if (!form || !select || typeof TomSelect === "undefined") {
+  if (!form) {
+    return;
+  }
+
+  form.querySelectorAll("[data-bo-flag-switch]").forEach((input) => {
+    const pill = document.getElementById(input.dataset.boFlagTarget || "");
+    if (!pill) {
+      return;
+    }
+    const syncFlag = () => {
+      const on = input.checked;
+      pill.textContent = on ? (pill.dataset.yes || "Yes") : (pill.dataset.no || "No");
+      pill.classList.toggle("is-active", on);
+      pill.classList.toggle("is-inactive", !on);
+    };
+    input.addEventListener("change", syncFlag);
+    syncFlag();
+  });
+
+  if (!select || typeof TomSelect === "undefined") {
     return;
   }
 

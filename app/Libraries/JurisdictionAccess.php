@@ -130,6 +130,7 @@ class JurisdictionAccess
                             FROM juridiction.configuration_juridiction cj
                             WHERE cj.juridiction_id = p.juridiction_id
                               AND cj.juridiction_parent_id = ?
+                              AND cj.type_plainte_id = p.type_plainte_id
                               AND (cj.is_active IS NULL OR cj.is_active = TRUE)
                         ) AS routes_to_user
                  FROM plainte.plainte p

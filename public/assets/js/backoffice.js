@@ -170,7 +170,7 @@
 
   const bindTableSearch = (inputId, tableId) => {
     const input = document.getElementById(inputId);
-    if (!input) {
+    if (!input || input.dataset.boServerSearchBound === "1") {
       return;
     }
     input.addEventListener("input", () => {
@@ -252,6 +252,10 @@
           params.set("q", qValue);
         } else {
           params.delete("q");
+        }
+        if (form.dataset.boResetPage === "1") {
+          extra = { ...extra, page: extra.page || "1" };
+          delete form.dataset.boResetPage;
         }
         if (extra.page) {
           params.set("page", String(extra.page));
@@ -357,9 +361,17 @@
       if (qInput && qInput.dataset.boServerSearchBound !== "1") {
         qInput.dataset.boServerSearchBound = "1";
         let searchTimer = null;
+        const runSearch = () => {
+          form.dataset.boResetPage = "1";
+          reloadList();
+        };
         qInput.addEventListener("input", () => {
           clearTimeout(searchTimer);
-          searchTimer = setTimeout(() => reloadList(), 350);
+          searchTimer = setTimeout(runSearch, 350);
+        });
+        qInput.addEventListener("search", () => {
+          clearTimeout(searchTimer);
+          runSearch();
         });
       }
 
@@ -390,6 +402,7 @@
   bindTableSearch("csc-table-search", "csc-table");
   bindTableSearch("cst-table-search", "cst-table");
   bindTableSearch("dt-table-search", "dt-table");
+  bindTableSearch("ct-table-search", "ct-table");
   bindTableSearch("cmp-table-search", "cmp-table");
   bindTableSearch("apl-table-search", "apl-table");
   bindTableSearch("sum-table-search", "sum-table");
@@ -1348,6 +1361,7 @@
     const title = document.getElementById("cjcFormTitle");
     const submitBtn = document.getElementById("cjcFormSubmit");
     const province = cjcForm.querySelector('[data-cjc="province"]');
+    const complaintType = cjcForm.querySelector('[name="type_plainte_id"]');
     const commune = cjcForm.querySelector('[data-cjc="commune"]');
     const niveau = cjcForm.querySelector('[data-cjc="niveau"]');
     const court = cjcForm.querySelector('[data-cjc="court"]');
@@ -1385,12 +1399,12 @@
     };
 
     const refreshParentLevel = async () => {
-      if (!niveau?.value || !apiParentLevel) {
+      if (!niveau?.value || !complaintType?.value || !apiParentLevel) {
         if (parentNiveau) parentNiveau.value = "";
         if (parentNiveauLabel) parentNiveauLabel.value = "";
         return null;
       }
-      const response = await fetch(`${apiParentLevel}?niveau_juridiction_id=${encodeURIComponent(niveau.value)}`);
+      const response = await fetch(`${apiParentLevel}?niveau_juridiction_id=${encodeURIComponent(niveau.value)}&type_plainte_id=${encodeURIComponent(complaintType.value)}`);
       const data = await response.json();
       const parentId = data.niveau_juridiction_parent_id;
       if (parentNiveau) parentNiveau.value = parentId ? String(parentId) : "";
@@ -1446,6 +1460,7 @@
       title.textContent = i18n.editTitle;
       submitBtn.textContent = i18n.saveEdit;
       if (province) province.value = btn.getAttribute("data-province-id") || "";
+      if (complaintType) complaintType.value = btn.getAttribute("data-type-plainte") || "";
       if (niveau) niveau.value = btn.getAttribute("data-niveau-id") || "";
       if (parentProvince) parentProvince.value = btn.getAttribute("data-parent-province-id") || "";
       await loadCommunes(province, commune, btn.getAttribute("data-commune-id"));
@@ -1538,6 +1553,7 @@
     const submitBtn = document.getElementById("jlcFormSubmit");
     const niveau = document.getElementById("niveau_juridiction_id");
     const parent = document.getElementById("niveau_juridiction_parent_id");
+    const complaintType = form?.querySelector('[name="type_plainte_id"]');
     const modal = bootstrap.Modal.getOrCreateInstance(jlcFormModalEl);
 
     document.querySelectorAll("[data-bo-jlc-create]").forEach((btn) => {
@@ -1548,6 +1564,7 @@
         submitBtn.textContent = i18n.saveCreate;
         niveau.value = "";
         parent.value = "";
+        if (complaintType) complaintType.value = "";
       });
     });
     document.addEventListener("click", (event) => {
@@ -1561,6 +1578,7 @@
       submitBtn.textContent = i18n.saveEdit;
       niveau.value = btn.getAttribute("data-niveau") || "";
       parent.value = btn.getAttribute("data-parent") || "";
+      if (complaintType) complaintType.value = btn.getAttribute("data-type-plainte") || "";
       modal.show();
     });
     form?.addEventListener("submit", (event) => {
@@ -2252,6 +2270,7 @@
     const title = document.getElementById("cscFormTitle");
     const submitBtn = document.getElementById("cscFormSubmit");
     const niveauActuel = document.getElementById("niveau_juridiction_actuel_id");
+    const typePlainte = document.getElementById("type_plainte_id");
     const etapeActuel = document.getElementById("etape_plainte_actuel_id");
     const actionSelect = document.getElementById("etape_plainte_action_id");
     const niveauSuivant = document.getElementById("niveau_juridiction_suivant_id");
@@ -2261,9 +2280,18 @@
     const apiActions = cscForm.dataset.apiActions || i18n.actionsUrl || "";
 
     const loadStages = async (niveauEl, etapeEl, selected) => {
-      const options = niveauEl?.value
-        ? await fetchOptions(`${apiStages}?niveau_juridiction_id=${encodeURIComponent(niveauEl.value)}`)
-        : [];
+      let options = [];
+      if (typePlainte?.value && apiStages) {
+        const params = new URLSearchParams({ type_plainte_id: typePlainte.value });
+        if (niveauEl?.value) {
+          params.set("niveau_juridiction_id", niveauEl.value);
+        }
+        try {
+          options = await fetchOptions(`${apiStages}?${params.toString()}`);
+        } catch (_err) {
+          options = [];
+        }
+      }
       fillSelect(etapeEl, options, etapeEl?.options[0]?.textContent || "");
       if (selected) etapeEl.value = String(selected);
     };
@@ -2287,9 +2315,15 @@
     });
     etapeActuel?.addEventListener("change", () => loadActions());
     niveauSuivant?.addEventListener("change", () => loadStages(niveauSuivant, etapeSuivant));
+    typePlainte?.addEventListener("change", async () => {
+      await loadStages(niveauActuel, etapeActuel);
+      await loadStages(niveauSuivant, etapeSuivant);
+      fillSelect(actionSelect, [], actionSelect?.options[0]?.textContent || "");
+    });
 
-    document.querySelectorAll("[data-bo-csc-create]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+    document.addEventListener("click", (event) => {
+      const createBtn = event.target.closest("[data-bo-csc-create]");
+      if (createBtn) {
         cscForm.action = i18n.storeUrl;
         cscForm.reset();
         cscForm.classList.remove("was-validated");
@@ -2299,23 +2333,27 @@
         if (title) title.textContent = i18n.createTitle;
         if (submitBtn) submitBtn.textContent = i18n.saveCreate;
         modal.show();
-      });
-    });
+        return;
+      }
 
-    document.querySelectorAll("[data-bo-csc-edit]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      const btn = event.target.closest("[data-bo-csc-edit]");
+      if (!btn) {
+        return;
+      }
+      (async () => {
         cscForm.action = i18n.updateUrl.replace("__ID__", btn.getAttribute("data-id"));
         cscForm.classList.remove("was-validated");
         if (title) title.textContent = i18n.editTitle;
         if (submitBtn) submitBtn.textContent = i18n.saveEdit;
         if (niveauActuel) niveauActuel.value = btn.getAttribute("data-niveau-actuel") || "";
+        if (typePlainte) typePlainte.value = btn.getAttribute("data-type-plainte") || "";
         if (niveauSuivant) niveauSuivant.value = btn.getAttribute("data-niveau-suivant") || "";
         if (urlRoute) urlRoute.value = btn.getAttribute("data-url-route") || btn.getAttribute("data-route") || "";
         await loadStages(niveauActuel, etapeActuel, btn.getAttribute("data-etape-actuel"));
         await loadActions(btn.getAttribute("data-action-id"), btn.getAttribute("data-action-id"));
         await loadStages(niveauSuivant, etapeSuivant, btn.getAttribute("data-etape-suivant"));
         modal.show();
-      });
+      })();
     });
 
     cscForm.addEventListener("submit", (event) => {
@@ -2374,6 +2412,7 @@
   const cmpForm = document.querySelector("[data-bo-cmp-form]");
   if (cmpForm) {
     const niveau = cmpForm.querySelector('[data-cmp="niveau"]');
+    const complaintType = cmpForm.querySelector('[name="type_plainte_id"]');
     const province = cmpForm.querySelector('[data-cmp="province"]');
     const commune = cmpForm.querySelector('[data-cmp="commune"]');
     const juridiction = cmpForm.querySelector('[data-cmp="juridiction"]');
@@ -2621,6 +2660,7 @@
       if (province?.value) params.set("province_id", province.value);
       if (commune?.value) params.set("commune_id", commune.value);
       if (niveau?.value) params.set("niveau_juridiction_id", niveau.value);
+      if (complaintType?.value) params.set("type_plainte_id", complaintType.value);
       const options = await fetchOptions(`${apiCourts}?${params.toString()}`);
       fillSelect(juridiction, options, juridiction?.options[0]?.textContent || "");
     };
@@ -2678,6 +2718,7 @@
       await refreshCourts();
       await refreshDocs();
     });
+    complaintType?.addEventListener("change", refreshCourts);
     if (niveau?.value) {
       refreshDocs();
     }
@@ -3569,12 +3610,13 @@
     const refreshDestinations = async () => {
       if (!apiDestinations || !src.juridiction) return;
       const courtId = src.juridiction.value || "";
-      if (!courtId) {
+      if (!courtId || !complaint?.value) {
         if (dst.niveau) dst.niveau.value = "";
         fillSelect(dst.juridiction, [], dst.juridiction?.options[0]?.textContent || "");
         return;
       }
       const params = new URLSearchParams({ juridiction_source_id: courtId });
+      params.set("plainte_id", complaint.value);
       if (dst.province?.value) params.set("province_id", dst.province.value);
       if (dst.commune?.value) params.set("commune_id", dst.commune.value);
       const response = await fetch(`${apiDestinations}?${params.toString()}`, {
@@ -3586,6 +3628,7 @@
       }
       fillSelect(dst.juridiction, data.options || [], dst.juridiction?.options[0]?.textContent || "");
     };
+    complaint?.addEventListener("change", refreshDestinations);
 
     src.juridiction?.addEventListener("change", async () => {
       await refreshComplaints();
@@ -4172,5 +4215,6 @@
     }, 60000);
 
     setBadge(badge ? Number(badge.textContent || 0) : 0);
+    refreshUnread();
   })();
 })();

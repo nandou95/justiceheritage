@@ -4,6 +4,7 @@ namespace Modules\CourtJurisdiction\Controllers;
 
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 use Modules\CourtJurisdiction\Services\JurisdictionLevelConfigService;
+use Modules\Complaint\Models\TypePlainteModel;
 
 class JurisdictionLevelConfigs extends \App\Controllers\BaseController
 {
@@ -17,6 +18,7 @@ class JurisdictionLevelConfigs extends \App\Controllers\BaseController
     public function index()
     {
         $status = $this->request->getGet('status');
+        $typeId = $this->request->getGet('type_plainte_id');
         $isActive = null;
         if ($status === '1' || $status === 'true') {
             $isActive = true;
@@ -27,9 +29,11 @@ class JurisdictionLevelConfigs extends \App\Controllers\BaseController
         return view('Modules\CourtJurisdiction\Views\level_configs\index', [
             'title'   => lang('Backoffice.jlc_title'),
             'active'  => 'jurisdiction-level-config',
-            'items'   => $this->service->list($isActive),
+            'items'   => $this->service->list($isActive, $typeId ? (int) $typeId : null),
             'status'  => $status,
+            'type_plainte_id' => $typeId,
             'niveaux' => (new NiveauJuridictionModel())->options(),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'user'    => [
                 'name' => lang('Backoffice.user_sample'),
                 'role' => lang('Backoffice.role_sample'),

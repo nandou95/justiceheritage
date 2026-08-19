@@ -4,6 +4,7 @@ namespace App\Filters;
 
 use App\Libraries\ComplainantAuth;
 use App\Libraries\QueryGuard;
+use App\Libraries\SessionIdleTimeout;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -16,10 +17,29 @@ class ComplainantAuthFilter implements FilterInterface
 
         $auth = new ComplainantAuth();
         if ($auth->isAuthenticated()) {
+            if ($auth->isIdleExpired()) {
+                $auth->logout();
+
+                return SessionIdleTimeout::deny(
+                    $request,
+                    'login',
+                    lang('Site.login_err_idle_timeout')
+                );
+            }
+
+            if (SessionIdleTimeout::shouldTouch($request)) {
+                $auth->touchLastActivity();
+            }
+
             return null;
         }
 
-        return redirect()->to(site_url('login'))->with('error', lang('Site.login_err_required'));
+        return SessionIdleTimeout::deny(
+            $request,
+            'login',
+            lang('Site.login_err_required'),
+            'unauthenticated'
+        );
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)

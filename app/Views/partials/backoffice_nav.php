@@ -59,6 +59,7 @@ $menu = [
         'label'    => lang('Backoffice.nav_complaints'),
         'icon'     => 'inbox',
         'children' => [
+            ['key' => 'complaint-types', 'label' => lang('Backoffice.nav_complaint_types'), 'icon' => 'list', 'url' => site_url('backoffice/complaint-types'), 'permission' => 'backoffice/complaint-stages'],
             ['key' => 'complaint-stages', 'label' => lang('Backoffice.nav_complaint_stages'), 'icon' => 'steps', 'url' => site_url('backoffice/complaint-stages'), 'permission' => 'backoffice/complaint-stages'],
             ['key' => 'complaint-stage-config', 'label' => lang('Backoffice.nav_complaint_stage_config'), 'icon' => 'sliders', 'url' => site_url('backoffice/complaint-stage-configs'), 'permission' => 'backoffice/complaint-stage-configs'],
             ['key' => 'complaint-statuses', 'label' => lang('Backoffice.nav_complaint_statuses'), 'icon' => 'status', 'url' => site_url('backoffice/complaint-statuses'), 'permission' => 'backoffice/complaint-statuses'],

@@ -5,6 +5,7 @@ namespace Modules\Complaint\Controllers;
 use CodeIgniter\HTTP\ResponseInterface;
 use Modules\Complaint\Models\EtapePlainteActionModel;
 use Modules\Complaint\Models\EtapePlainteModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\Complaint\Services\ComplaintStageConfigService;
 use Modules\Complaint\Services\ComplaintStageService;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
@@ -22,6 +23,7 @@ class ComplaintStageConfigs extends \App\Controllers\BaseController
     {
         $niveauId = $this->request->getGet('niveau_juridiction_id');
         $status   = $this->request->getGet('status');
+        $typeId   = $this->request->getGet('type_plainte_id');
         $isActive = null;
         if ($status === '1' || $status === 'true') {
             $isActive = true;
@@ -32,13 +34,15 @@ class ComplaintStageConfigs extends \App\Controllers\BaseController
         return view('Modules\Complaint\Views\stage_configs\index', [
             'title'   => lang('Backoffice.csc_title'),
             'active'  => 'complaint-stage-config',
-            'items'   => $this->service->list($niveauId ? (int) $niveauId : null, $isActive),
+            'items'   => $this->service->list($niveauId ? (int) $niveauId : null, $isActive, $typeId ? (int) $typeId : null),
             'filters' => [
                 'niveau_juridiction_id' => $niveauId,
                 'status'                => $status,
+                'type_plainte_id'       => $typeId,
             ],
             'levels' => (new NiveauJuridictionModel())->options(),
-            'stages' => (new EtapePlainteModel())->options(null, false),
+            'stages' => (new EtapePlainteModel())->options(null, false, $typeId ? (int) $typeId : null),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'user'   => [
                 'name' => lang('Backoffice.user_sample'),
                 'role' => lang('Backoffice.role_sample'),
@@ -81,11 +85,14 @@ class ComplaintStageConfigs extends \App\Controllers\BaseController
 
     public function stages(): ResponseInterface
     {
+        $typeId   = (int) ($this->request->getGet('type_plainte_id') ?? 0);
         $niveauId = (int) ($this->request->getGet('niveau_juridiction_id') ?? 0);
 
         return $this->response->setJSON([
             'ok'      => true,
-            'options' => (new EtapePlainteModel())->options($niveauId ?: null, true),
+            'options' => $typeId > 0
+                ? (new EtapePlainteModel())->options($niveauId ?: null, true, $typeId)
+                : [],
         ]);
     }
 

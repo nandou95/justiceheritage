@@ -10,9 +10,15 @@ use Modules\Administration\Models\AuditLogModel;
  */
 class BackofficeAccess
 {
-    public const SESSION_PERMISSIONS = 'backoffice_permissions';
-    public const SESSION_PERM_HASH   = 'backoffice_permissions_hash';
-    public const SESSION_PROFIL_ID   = 'backoffice_profil_id';
+    public const SESSION_PERMISSIONS     = 'backoffice_permissions';
+    public const SESSION_PERM_HASH       = 'backoffice_permissions_hash';
+    public const SESSION_PROFIL_ID       = 'backoffice_profil_id';
+    public const SESSION_PERM_CHECKED_AT = 'backoffice_perm_checked_at';
+    public const SESSION_CATALOGUE       = 'backoffice_perm_catalogue';
+    public const SESSION_CATALOGUE_AT    = 'backoffice_perm_catalogue_at';
+
+    private const PERM_RECHECK_SECONDS = 60;
+    private const CATALOGUE_TTL_SECONDS = 300;
 
     /** @var list<string>|null */
     private static ?array $catalogueCache = null;
@@ -34,9 +40,10 @@ class BackofficeAccess
         $hash   = self::fingerprint($profilId, $routes);
 
         session()->set([
-            self::SESSION_PERMISSIONS => $routes,
-            self::SESSION_PERM_HASH   => $hash,
-            self::SESSION_PROFIL_ID   => $profilId,
+            self::SESSION_PERMISSIONS     => $routes,
+            self::SESSION_PERM_HASH       => $hash,
+            self::SESSION_PROFIL_ID       => $profilId,
+            self::SESSION_PERM_CHECKED_AT => time(),
         ]);
 
         return $routes;
@@ -121,6 +128,32 @@ class BackofficeAccess
                 ->with('error', lang('Backoffice.login_err_required'));
         }
 
+        $checkedAt = (int) (session(self::SESSION_PERM_CHECKED_AT) ?? 0);
+        $sessionHash = (string) (session(self::SESSION_PERM_HASH) ?? '');
+        if (
+            $sessionHash !== ''
+            && $checkedAt > 0
+            && (time() - $checkedAt) < self::PERM_RECHECK_SECONDS
+        ) {
+            $path     = self::requestPath($request);
+            $required = self::resolveRequiredPermission($path, $request->getMethod());
+            if ($required === null) {
+                return null;
+            }
+            if (self::can($required)) {
+                return null;
+            }
+
+            return self::terminateSession(
+                $request,
+                $userId,
+                $path,
+                $required,
+                'unauthorized_route',
+                lang('Backoffice.login_err_unauthorized_access')
+            );
+        }
+
         $fresh = self::currentPermissionState($userId);
         if ($fresh === null) {
             return self::terminateSession(
@@ -147,9 +180,10 @@ class BackofficeAccess
 
         // Keep session permissions in sync with DB (same hash).
         session()->set([
-            self::SESSION_PERMISSIONS => $fresh['routes'],
-            self::SESSION_PERM_HASH   => $fresh['hash'],
-            self::SESSION_PROFIL_ID   => $fresh['profil_id'],
+            self::SESSION_PERMISSIONS     => $fresh['routes'],
+            self::SESSION_PERM_HASH       => $fresh['hash'],
+            self::SESSION_PROFIL_ID       => $fresh['profil_id'],
+            self::SESSION_PERM_CHECKED_AT => time(),
         ]);
 
         $path     = self::requestPath($request);
@@ -409,6 +443,15 @@ class BackofficeAccess
             return array_fill_keys(self::$catalogueCache, true);
         }
 
+        $session = session();
+        $at      = (int) ($session->get(self::SESSION_CATALOGUE_AT) ?? 0);
+        $cached  = $session->get(self::SESSION_CATALOGUE);
+        if (is_array($cached) && $at > 0 && (time() - $at) < self::CATALOGUE_TTL_SECONDS) {
+            self::$catalogueCache = array_values(array_map('strval', $cached));
+
+            return array_fill_keys(self::$catalogueCache, true);
+        }
+
         try {
             $rows = db_connect()->table('administration.permission')
                 ->select('url_route')
@@ -431,6 +474,10 @@ class BackofficeAccess
         }
 
         self::$catalogueCache = array_values(array_unique($routes));
+        $session->set([
+            self::SESSION_CATALOGUE    => self::$catalogueCache,
+            self::SESSION_CATALOGUE_AT => time(),
+        ]);
 
         return array_fill_keys(self::$catalogueCache, true);
     }

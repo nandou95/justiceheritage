@@ -9,7 +9,6 @@ $communalComplaints   = $communalComplaints ?? [];
 $provincialComplaints = $provincialComplaints ?? [];
 $regionalComplaints   = $regionalComplaints ?? [];
 $ministryComplaints   = $ministryComplaints ?? [];
-$activity             = $activity ?? [];
 $cases                = $cases ?? [];
 
 $statusClass = static function (string $status): string {
@@ -27,22 +26,6 @@ $levelBadge = static function (string $court): string {
         'regional'   => 'jh-level-badge is-regional',
         default      => 'jh-level-badge is-communal',
     };
-};
-
-$activityIconSvg = static function (string $icon): string {
-    $paths = [
-        'submitted' => '<path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.7"/>',
-        'verified'  => '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m8.5 12.5 2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
-        'hearing'   => '<path d="M4 19V5m0 14h16M7 15l3-4 3 2 4-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
-        'judgment'  => '<path d="M12 3v18M8 7h8M7 21h10M9 11h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
-        'appeal'    => '<path d="m7 14 5-5 5 5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
-        'regional'  => '<path d="M12 3 4 9v11h6v-6h4v6h6V9l-8-6Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
-        'assigned'  => '<circle cx="12" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 19a7 7 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
-    ];
-
-    $inner = $paths[$icon] ?? $paths['submitted'];
-
-    return '<svg viewBox="0 0 24 24" aria-hidden="true">' . $inner . '</svg>';
 };
 
 $firstName = esc(explode(' ', $user['name'])[0] ?? $user['name']);
@@ -253,58 +236,6 @@ $renderCaseTable = static function (array $rows, string $emptyMessage, callable 
         ?>
     </section>
 </div>
-
-<section class="jh-dash-panel jh-dash-activity" aria-label="<?= esc(lang('Portal.dash_activity')) ?>">
-    <div class="jh-dash-panel-head">
-        <div>
-            <h2><?= esc(lang('Portal.dash_activity')) ?></h2>
-            <p><?= esc(lang('Portal.dash_activity_lead')) ?></p>
-        </div>
-    </div>
-
-    <?php if ($activity === []): ?>
-        <div class="jh-empty-state jh-empty-state--compact">
-            <p><?= esc(lang('Portal.dash_activity_empty')) ?></p>
-        </div>
-    <?php else: ?>
-        <ol class="jh-activity-timeline">
-            <?php foreach ($activity as $item): ?>
-                <?php
-                $iconKey = (string) ($item['icon'] ?? 'submitted');
-                $badgeClass = (string) ($item['status_class'] ?? 'is-pending');
-                $badgeLabel = (string) ($item['status_label'] ?? '');
-                ?>
-                <li class="jh-activity-item">
-                    <span class="jh-activity-icon is-<?= esc($iconKey) ?>" aria-hidden="true">
-                        <?= $activityIconSvg($iconKey) ?>
-                    </span>
-                    <div class="jh-activity-body">
-                        <div class="jh-activity-top">
-                            <h3><?= esc($item['title'] ?? $item['text'] ?? '') ?></h3>
-                            <?php if ($badgeLabel !== ''): ?>
-                                <span class="jh-status <?= esc($badgeClass) ?>"><?= esc($badgeLabel) ?></span>
-                            <?php endif; ?>
-                        </div>
-                        <?php if (! empty($item['description'] ?? $item['note'] ?? '')): ?>
-                            <p><?= esc($item['description'] ?? $item['note']) ?></p>
-                        <?php endif; ?>
-                        <div class="jh-activity-meta">
-                            <time datetime="<?= esc($item['datetime'] ?? $item['date'] ?? '') ?>">
-                                <?= esc(($item['date'] ?? '') . (! empty($item['time']) ? ' · ' . $item['time'] : '')) ?>
-                            </time>
-                            <?php if (! empty($item['ref'])): ?>
-                                <a href="<?= site_url('portal/complaints/' . $item['ref']) ?>"><?= esc($item['ref']) ?></a>
-                            <?php endif; ?>
-                            <span class="<?= esc($levelBadge((string) ($item['court'] ?? 'communal'))) ?>">
-                                <?= esc(lang('Portal.level_' . (($item['court'] ?? 'communal') === 'provincial' ? 'provincial' : (($item['court'] ?? '') === 'regional' ? 'regional' : 'communal')))) ?>
-                            </span>
-                        </div>
-                    </div>
-                </li>
-            <?php endforeach; ?>
-        </ol>
-    <?php endif; ?>
-</section>
 
 <?php if ($cases !== []): ?>
 <section class="jh-dash-progress" aria-label="<?= esc(lang('Portal.dash_progress_title')) ?>">

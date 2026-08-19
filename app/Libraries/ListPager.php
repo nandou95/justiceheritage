@@ -61,7 +61,7 @@ class ListPager
             return ['sql' => '', 'params' => $params];
         }
 
-        $like    = '%' . $this->escapeLike($this->search) . '%';
+        $like    = $this->likeNeedle();
         $parts   = [];
         foreach ($columns as $column) {
             $parts[]  = $column . " ILIKE ? ESCAPE '\\'";
@@ -72,6 +72,14 @@ class ListPager
             'sql'    => ' AND (' . implode(' OR ', $parts) . ')',
             'params' => $params,
         ];
+    }
+
+    /**
+     * Escaped ILIKE needle for the current search term (including % wildcards).
+     */
+    public function likeNeedle(): string
+    {
+        return '%' . $this->escapeLike($this->search) . '%';
     }
 
     /**

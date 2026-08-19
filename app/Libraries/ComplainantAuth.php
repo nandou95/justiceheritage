@@ -11,14 +11,15 @@ use Config\Services;
  */
 class ComplainantAuth
 {
-    public const CODE_TTL_SECONDS     = 60;
+    public const CODE_TTL_SECONDS     = 300;
     public const MAX_CODE_ATTEMPTS    = 5;
     public const SESSION_PENDING_ID   = '2fa_personne_id';
     public const SESSION_EXPIRES_AT   = '2fa_expires_at';
     public const SESSION_ATTEMPTS     = '2fa_attempts';
     public const SESSION_EMAIL_MASKED = '2fa_email_masked';
-    public const SESSION_AUTH         = 'complainant_authenticated';
-    public const SESSION_USER         = 'complainant_user';
+    public const SESSION_AUTH           = 'complainant_authenticated';
+    public const SESSION_USER           = 'complainant_user';
+    public const SESSION_LAST_ACTIVITY  = 'portal_last_activity_at';
 
     private PersonneModel $personnes;
     private IncomingRequest $request;
@@ -183,11 +184,12 @@ class ComplainantAuth
 
         $session->regenerate(true);
         $session->set([
-            self::SESSION_AUTH => true,
-            self::SESSION_USER => $user,
-            'portal_user_name'  => $user['name'],
-            'portal_user_email' => $user['email'],
-            'portal_demo'       => false,
+            self::SESSION_AUTH          => true,
+            self::SESSION_USER          => $user,
+            self::SESSION_LAST_ACTIVITY => time(),
+            'portal_user_name'          => $user['name'],
+            'portal_user_email'         => $user['email'],
+            'portal_demo'               => false,
         ]);
 
         $this->audit('login_2fa', true, $personneId, $user['username'], 'authenticated');
@@ -263,6 +265,24 @@ class ComplainantAuth
         return (bool) session()->get(self::SESSION_AUTH) && is_array(session()->get(self::SESSION_USER));
     }
 
+    public function isIdleExpired(): bool
+    {
+        if (! $this->isAuthenticated()) {
+            return false;
+        }
+
+        $last = (int) (session()->get(self::SESSION_LAST_ACTIVITY) ?? 0);
+
+        return SessionIdleTimeout::isExpired($last);
+    }
+
+    public function touchLastActivity(): void
+    {
+        if ($this->isAuthenticated()) {
+            session()->set(self::SESSION_LAST_ACTIVITY, time());
+        }
+    }
+
     public function hasPendingChallenge(): bool
     {
         return (int) (session()->get(self::SESSION_PENDING_ID) ?? 0) > 0;
@@ -285,6 +305,7 @@ class ComplainantAuth
         session()->remove([
             self::SESSION_AUTH,
             self::SESSION_USER,
+            self::SESSION_LAST_ACTIVITY,
             self::SESSION_PENDING_ID,
             self::SESSION_EXPIRES_AT,
             self::SESSION_ATTEMPTS,

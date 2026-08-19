@@ -17,12 +17,13 @@ class EtapePlainteModel extends Model
         'is_active',
         'is_convocation',
         'is_audience',
+        'type_plainte_id',
     ];
 
     /**
      * @return list<array<string, mixed>>
      */
-    public function listWithCounts(?bool $isActive = null, ?int $niveauId = null): array
+    public function listWithCounts(?bool $isActive = null, ?int $niveauId = null, ?int $typePlainteId = null): array
     {
         $sql = <<<'SQL'
             SELECT
@@ -32,6 +33,8 @@ class EtapePlainteModel extends Model
                 e.is_active,
                 e.is_convocation,
                 e.is_audience,
+                e.type_plainte_id,
+                tp.description_type_plainte,
                 nj.desc_niveau_juridiction,
                 COUNT(DISTINCT epp.etape_plainte_profil_id) FILTER (WHERE epp.is_active IS DISTINCT FROM FALSE) AS profiles_count,
                 COUNT(DISTINCT epa.etape_plainte_action_id) AS actions_count
@@ -42,6 +45,7 @@ class EtapePlainteModel extends Model
                 ON epp.etape_plainte_id = e.etape_plainte_id
             LEFT JOIN plainte.etape_plainte_action AS epa
                 ON epa.etape_plainte_id = e.etape_plainte_id
+            LEFT JOIN plainte.type_plainte AS tp ON tp.type_plainte_id = e.type_plainte_id
             WHERE 1 = 1
         SQL;
 
@@ -55,8 +59,12 @@ class EtapePlainteModel extends Model
         } elseif ($isActive === false) {
             $sql .= ' AND (e.is_active = FALSE OR e.is_active IS NULL)';
         }
+        if ($typePlainteId) {
+            $sql .= ' AND e.type_plainte_id = ?';
+            $params[] = $typePlainteId;
+        }
 
-        $sql .= ' GROUP BY e.etape_plainte_id, e.description_etape_plainte, e.niveau_juridiction_id, e.is_active, e.is_convocation, e.is_audience, nj.desc_niveau_juridiction';
+        $sql .= ' GROUP BY e.etape_plainte_id, e.description_etape_plainte, e.niveau_juridiction_id, e.is_active, e.is_convocation, e.is_audience, e.type_plainte_id, tp.description_type_plainte, nj.desc_niveau_juridiction';
         $sql .= ' ORDER BY e.niveau_juridiction_id ASC NULLS LAST, e.description_etape_plainte ASC';
 
         return $this->db->query($sql, $params)->getResultArray();
@@ -65,10 +73,10 @@ class EtapePlainteModel extends Model
     /**
      * @return list<array{id:int|string,label:string,niveau_juridiction_id:int|string|null}>
      */
-    public function options(?int $niveauId = null, bool $activeOnly = true): array
+    public function options(?int $niveauId = null, bool $activeOnly = true, ?int $typePlainteId = null): array
     {
         $builder = $this->builder()
-            ->select('etape_plainte_id, description_etape_plainte, niveau_juridiction_id')
+            ->select('etape_plainte_id, description_etape_plainte, niveau_juridiction_id, type_plainte_id')
             ->orderBy('description_etape_plainte', 'ASC');
 
         if ($activeOnly) {
@@ -77,11 +85,15 @@ class EtapePlainteModel extends Model
         if ($niveauId) {
             $builder->where('niveau_juridiction_id', $niveauId);
         }
+        if ($typePlainteId) {
+            $builder->where('type_plainte_id', $typePlainteId);
+        }
 
         return array_map(static fn (array $row): array => [
             'id'                    => $row['etape_plainte_id'],
             'label'                 => $row['description_etape_plainte'],
             'niveau_juridiction_id' => $row['niveau_juridiction_id'],
+            'type_plainte_id'       => $row['type_plainte_id'],
         ], $builder->get()->getResultArray());
     }
 

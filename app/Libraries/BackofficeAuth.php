@@ -14,7 +14,7 @@ use Modules\Administration\Models\UtilisateurModel;
  */
 class BackofficeAuth
 {
-    public const CODE_TTL_SECONDS      = 60;
+    public const CODE_TTL_SECONDS      = 300;
     public const MAX_CODE_ATTEMPTS     = 5;
     public const RESEND_COOLDOWN_SEC   = 60;
     public const MAX_RESENDS_WINDOW    = 5;
@@ -33,6 +33,12 @@ class BackofficeAuth
     public const SESSION_PWD_LOCK_UNTIL = 'bo_login_pwd_lock_until';
     public const SESSION_USER_ID       = 'backoffice_user_id';
     public const SESSION_USER          = 'backoffice_user';
+    public const SESSION_LAST_ACTIVITY = 'bo_last_activity_at';
+    public const SESSION_TOPBAR_PROFILE = 'bo_topbar_profile';
+    public const SESSION_TOPBAR_AT      = 'bo_topbar_profile_at';
+    public const SESSION_TOPBAR_USER_ID = 'bo_topbar_user_id';
+
+    private const TOPBAR_TTL_SECONDS = 180;
 
     private UtilisateurModel $users;
     private StatutCompteModel $statuses;
@@ -234,8 +240,9 @@ class BackofficeAuth
             $session->regenerate(true);
         }
         $session->set([
-            self::SESSION_USER_ID => $userId,
-            self::SESSION_USER    => $profile,
+            self::SESSION_USER_ID       => $userId,
+            self::SESSION_USER          => $profile,
+            self::SESSION_LAST_ACTIVITY => time(),
         ]);
 
         BackofficeAccess::hydrateSessionPermissions($userId, (int) ($profile['profil_id'] ?? 0));
@@ -315,6 +322,24 @@ class BackofficeAuth
             && is_array(session()->get(self::SESSION_USER));
     }
 
+    public function isIdleExpired(): bool
+    {
+        if (! $this->isAuthenticated()) {
+            return false;
+        }
+
+        $last = (int) (session()->get(self::SESSION_LAST_ACTIVITY) ?? 0);
+
+        return SessionIdleTimeout::isExpired($last);
+    }
+
+    public function touchLastActivity(): void
+    {
+        if ($this->isAuthenticated()) {
+            session()->set(self::SESSION_LAST_ACTIVITY, time());
+        }
+    }
+
     public function hasPendingChallenge(): bool
     {
         return (int) (session()->get(self::SESSION_PENDING_ID) ?? 0) > 0;
@@ -330,6 +355,47 @@ class BackofficeAuth
         return is_array($user) ? $user : null;
     }
 
+    /**
+     * Top-bar profile for the layout. Cached in session so every page is not a 10-join query.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function cachedTopbarProfile(int $userId): ?array
+    {
+        if ($userId < 1) {
+            return null;
+        }
+
+        $session = session();
+        $cachedId = (int) ($session->get(self::SESSION_TOPBAR_USER_ID) ?? 0);
+        $at      = (int) ($session->get(self::SESSION_TOPBAR_AT) ?? 0);
+        $profile = $session->get(self::SESSION_TOPBAR_PROFILE);
+        if (
+            $cachedId === $userId
+            && is_array($profile)
+            && $at > 0
+            && (time() - $at) < self::TOPBAR_TTL_SECONDS
+        ) {
+            return $profile;
+        }
+
+        try {
+            $fresh = (new UtilisateurModel())->findWithRelations($userId);
+        } catch (\Throwable $e) {
+            return is_array($profile) ? $profile : null;
+        }
+
+        if (is_array($fresh)) {
+            $session->set([
+                self::SESSION_TOPBAR_PROFILE => $fresh,
+                self::SESSION_TOPBAR_AT      => time(),
+                self::SESSION_TOPBAR_USER_ID => $userId,
+            ]);
+        }
+
+        return $fresh;
+    }
+
     public function logout(): void
     {
         $userId = (int) (session()->get(self::SESSION_USER_ID) ?? 0);
@@ -337,6 +403,7 @@ class BackofficeAuth
         session()->remove([
             self::SESSION_USER_ID,
             self::SESSION_USER,
+            self::SESSION_LAST_ACTIVITY,
             self::SESSION_PENDING_ID,
             self::SESSION_EXPIRES_AT,
             self::SESSION_ATTEMPTS,
@@ -344,9 +411,15 @@ class BackofficeAuth
             self::SESSION_LAST_RESEND,
             self::SESSION_RESEND_COUNT,
             self::SESSION_RESEND_WINDOW,
+            self::SESSION_TOPBAR_PROFILE,
+            self::SESSION_TOPBAR_AT,
+            self::SESSION_TOPBAR_USER_ID,
             BackofficeAccess::SESSION_PERMISSIONS,
             BackofficeAccess::SESSION_PERM_HASH,
             BackofficeAccess::SESSION_PROFIL_ID,
+            BackofficeAccess::SESSION_PERM_CHECKED_AT,
+            BackofficeAccess::SESSION_CATALOGUE,
+            BackofficeAccess::SESSION_CATALOGUE_AT,
         ]);
         if (! is_cli()) {
             session()->regenerate(true);

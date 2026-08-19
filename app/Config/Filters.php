@@ -63,7 +63,8 @@ class Filters extends BaseFilters
         'after' => [
             'pagecache',   // Web Page Caching
             'performance', // Performance Metrics
-            'toolbar',     // Debug Toolbar
+            // Debug toolbar is expensive (query collector + disk writes) and is
+            // left off so pages stay fast. Re-enable locally only when debugging.
         ],
     ];
 

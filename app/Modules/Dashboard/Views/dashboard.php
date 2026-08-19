@@ -164,6 +164,6 @@ $wideTypes = ['province-map', 'multi-line', 'funnel', 'calendar', 'line'];
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+<script src="<?= public_asset('assets/vendor/chartjs/chart.umd.min.js') ?>"></script>
 <script src="<?= public_asset('assets/js/dashboard.js') ?>"></script>
 <?= $this->endSection() ?>

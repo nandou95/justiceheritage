@@ -2,221 +2,367 @@
 
 namespace Modules\Administration\Controllers;
 
+use App\Libraries\BackofficeAccess;
+
 class Backoffice extends \App\Controllers\BaseController
 {
-    private function services(string $tab): array
+    public function index()
     {
-        $court = [
-            [
-                'key'      => 'reception',
-                'title'    => lang('Backoffice.svc_reception_title'),
-                'desc'     => lang('Backoffice.svc_reception_desc'),
-                'rating'   => '4.9',
-                'users'    => '128',
-                'traffic'  => 'high',
-                'pending'  => 14,
-                'icon'     => 'inbox',
-            ],
-            [
-                'key'      => 'summons',
-                'title'    => lang('Backoffice.svc_summons_title'),
-                'desc'     => lang('Backoffice.svc_summons_desc'),
-                'rating'   => '4.7',
-                'users'    => '96',
-                'traffic'  => 'medium',
-                'pending'  => 8,
-                'icon'     => 'mail',
-            ],
-            [
-                'key'      => 'hearing',
-                'title'    => lang('Backoffice.svc_hearing_title'),
-                'desc'     => lang('Backoffice.svc_hearing_desc'),
-                'rating'   => '4.8',
-                'users'    => '112',
-                'traffic'  => 'high',
-                'pending'  => 11,
-                'icon'     => 'calendar',
-            ],
-            [
-                'key'      => 'assign',
-                'title'    => lang('Backoffice.svc_assign_title'),
-                'desc'     => lang('Backoffice.svc_assign_desc'),
-                'rating'   => '4.6',
-                'users'    => '54',
-                'traffic'  => 'medium',
-                'pending'  => 5,
-                'icon'     => 'users',
-            ],
-            [
-                'key'      => 'evidence',
-                'title'    => lang('Backoffice.svc_evidence_title'),
-                'desc'     => lang('Backoffice.svc_evidence_desc'),
-                'rating'   => '4.8',
-                'users'    => '87',
-                'traffic'  => 'medium',
-                'pending'  => 9,
-                'icon'     => 'folder',
-            ],
-            [
-                'key'      => 'judgment',
-                'title'    => lang('Backoffice.svc_judgment_title'),
-                'desc'     => lang('Backoffice.svc_judgment_desc'),
-                'rating'   => '4.9',
-                'users'    => '73',
-                'traffic'  => 'low',
-                'pending'  => 3,
-                'icon'     => 'scale',
-            ],
-            [
-                'key'      => 'appeal',
-                'title'    => lang('Backoffice.svc_appeal_title'),
-                'desc'     => lang('Backoffice.svc_appeal_desc'),
-                'rating'   => '4.7',
-                'users'    => '61',
-                'traffic'  => 'high',
-                'pending'  => 7,
-                'icon'     => 'appeal',
-            ],
-            [
-                'key'      => 'ministry',
-                'title'    => lang('Backoffice.svc_ministry_title'),
-                'desc'     => lang('Backoffice.svc_ministry_desc'),
-                'rating'   => '4.5',
-                'users'    => '22',
-                'traffic'  => 'low',
-                'pending'  => 2,
-                'icon'     => 'building',
-            ],
-        ];
+        $moduleGroups = $this->buildModuleGroups();
 
-        $admin = [
-            [
-                'key'      => 'users',
-                'title'    => lang('Backoffice.svc_users_title'),
-                'desc'     => lang('Backoffice.svc_users_desc'),
-                'rating'   => '4.8',
-                'users'    => '18',
-                'traffic'  => 'medium',
-                'pending'  => 4,
-                'icon'     => 'shield',
-            ],
-            [
-                'key'      => 'jurisdictions',
-                'title'    => lang('Backoffice.svc_juris_title'),
-                'desc'     => lang('Backoffice.svc_juris_desc'),
-                'rating'   => '4.6',
-                'users'    => '12',
-                'traffic'  => 'low',
-                'pending'  => 1,
-                'icon'     => 'map',
-            ],
-            [
-                'key'      => 'logs',
-                'title'    => lang('Backoffice.svc_logs_title'),
-                'desc'     => lang('Backoffice.svc_logs_desc'),
-                'rating'   => '4.9',
-                'users'    => '9',
-                'traffic'  => 'medium',
-                'pending'  => 0,
-                'icon'     => 'list',
-            ],
-            [
-                'key'      => 'notify',
-                'title'    => lang('Backoffice.svc_notify_title'),
-                'desc'     => lang('Backoffice.svc_notify_desc'),
-                'rating'   => '4.7',
-                'users'    => '31',
-                'traffic'  => 'high',
-                'pending'  => 6,
-                'icon'     => 'bell',
-            ],
-        ];
+        $sessionUser = session('backoffice_user');
+        $user = is_array($sessionUser) ? $sessionUser : [];
 
-        return $tab === 'admin' ? $admin : $court;
+        return view('Modules\Administration\Views\portal', [
+            'title'        => lang('Backoffice.modules_page_title'),
+            'active'       => 'dashboard',
+            'moduleGroups' => $moduleGroups,
+            'user'         => $user,
+        ]);
     }
 
     /**
-     * Map module slugs to navigation language keys for page titles / active state.
+     * Build the grouped list of all system modules, filtering by the
+     * authenticated user's permissions so that unauthorized sections are hidden.
+     *
+     * @return list<array{label:string,icon:string,items:list<array<string,string>>}>
      */
-    private function moduleTitles(): array
+    private function buildModuleGroups(): array
     {
-        return [
-            'dash-complaints'             => 'Backoffice.nav_dash_complaints',
-            'dash-complainants'           => 'Backoffice.nav_dash_complainants',
-            'dash-appeals'                => 'Backoffice.nav_dash_appeals',
-            'dash-summons'                => 'Backoffice.nav_dash_summons',
-            'dash-hearings'               => 'Backoffice.nav_dash_hearings',
-            'dash-notifications'          => 'Backoffice.nav_dash_notifications',
-            'dash-court-jurisdictions'    => 'Backoffice.nav_dash_court_jurisdictions',
-            'users'                       => 'Backoffice.nav_users',
-            'profiles'                    => 'Backoffice.nav_profiles',
-            'permissions'                 => 'Backoffice.nav_permissions',
-            'court-jurisdictions'         => 'Backoffice.nav_court_jurisdictions',
-            'court-jurisdiction-config'   => 'Backoffice.nav_court_jurisdiction_config',
-            'jurisdiction-levels'         => 'Backoffice.nav_jurisdiction_levels',
-            'jurisdiction-level-config'   => 'Backoffice.nav_jurisdiction_level_config',
-            'people'                      => 'Backoffice.nav_people',
-            'complaint-stages'            => 'Backoffice.nav_complaint_stages',
-            'complaint-stage-config'      => 'Backoffice.nav_complaint_stage_config',
-            'complaint-statuses'          => 'Backoffice.nav_complaint_statuses',
-            'document-types'              => 'Backoffice.nav_document_types',
-            'complaints-list'             => 'Backoffice.nav_complaints_list',
-            'appeals'                     => 'Backoffice.nav_appeals',
-            'summons-list'                => 'Backoffice.nav_summons_list',
-            'summons-statuses'            => 'Backoffice.nav_summons_statuses',
-            'hearings-list'               => 'Backoffice.nav_hearings_list',
-            'hearing-statuses'            => 'Backoffice.nav_hearing_statuses',
-            'verdict-types'               => 'Backoffice.nav_verdict_types',
-            'verdicts-list'               => 'Backoffice.nav_verdicts_list',
-            'transfer-statuses'           => 'Backoffice.nav_transfer_statuses',
-            'case-transfers-list'         => 'Backoffice.nav_case_transfers_list',
-            'notifications'               => 'Backoffice.nav_notifications',
-            'logs'                        => 'Backoffice.nav_logs',
-            // Legacy dashboard service keys
-            'reception'                   => 'Backoffice.svc_reception_title',
-            'summons'                     => 'Backoffice.svc_summons_title',
-            'hearing'                     => 'Backoffice.svc_hearing_title',
-            'assign'                      => 'Backoffice.svc_assign_title',
-            'evidence'                    => 'Backoffice.svc_evidence_title',
-            'judgment'                    => 'Backoffice.svc_judgment_title',
-            'appeal'                      => 'Backoffice.svc_appeal_title',
-            'ministry'                    => 'Backoffice.svc_ministry_title',
-            'jurisdictions'               => 'Backoffice.svc_juris_title',
-            'notify'                      => 'Backoffice.svc_notify_title',
+        $isAdmin = $this->isAdministratorProfile();
+
+        $all = [
+            [
+                'label' => lang('Backoffice.nav_administration'),
+                'icon'  => 'users',
+                'items' => [
+                    [
+                        'icon'       => 'users',
+                        'color'      => 'teal',
+                        'title'      => lang('Backoffice.nav_users'),
+                        'desc'       => lang('Backoffice.svc_users_desc'),
+                        'url'        => site_url('backoffice/users'),
+                        'permission' => 'backoffice/users',
+                    ],
+                    [
+                        'icon'       => 'profiles',
+                        'color'      => 'purple',
+                        'title'      => lang('Backoffice.nav_profiles'),
+                        'desc'       => lang('Backoffice.modules_desc_profiles'),
+                        'url'        => site_url('backoffice/profiles'),
+                        'permission' => 'backoffice/profiles',
+                    ],
+                    [
+                        'icon'       => 'logs',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_permissions'),
+                        'desc'       => lang('Backoffice.modules_desc_permissions'),
+                        'url'        => site_url('backoffice/permissions'),
+                        'permission' => 'backoffice/permissions',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_people'),
+                'icon'  => 'people',
+                'items' => [
+                    [
+                        'icon'       => 'people',
+                        'color'      => 'blue',
+                        'title'      => lang('Backoffice.nav_people'),
+                        'desc'       => lang('Backoffice.modules_desc_people'),
+                        'url'        => site_url('backoffice/people'),
+                        'permission' => 'backoffice/people',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_complaints'),
+                'icon'  => 'complaints',
+                'items' => [
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'teal',
+                        'title'      => lang('Backoffice.nav_complaints_list'),
+                        'desc'       => lang('Backoffice.svc_reception_desc'),
+                        'url'        => site_url('backoffice/complaints'),
+                        'permission' => 'backoffice/complaints',
+                    ],
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'amber',
+                        'title'      => lang('Backoffice.nav_complaint_types'),
+                        'desc'       => lang('Backoffice.modules_desc_complaint_types'),
+                        'url'        => site_url('backoffice/complaint-types'),
+                        'permission' => 'backoffice/complaint-stages',
+                    ],
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_complaint_stages'),
+                        'desc'       => lang('Backoffice.modules_desc_stages'),
+                        'url'        => site_url('backoffice/complaint-stages'),
+                        'permission' => 'backoffice/complaint-stages',
+                    ],
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_complaint_stage_config'),
+                        'desc'       => lang('Backoffice.modules_desc_stage_config'),
+                        'url'        => site_url('backoffice/complaint-stage-configs'),
+                        'permission' => 'backoffice/complaint-stage-configs',
+                    ],
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'green',
+                        'title'      => lang('Backoffice.nav_complaint_statuses'),
+                        'desc'       => lang('Backoffice.modules_desc_complaint_statuses'),
+                        'url'        => site_url('backoffice/complaint-statuses'),
+                        'permission' => 'backoffice/complaint-statuses',
+                    ],
+                    [
+                        'icon'       => 'complaints',
+                        'color'      => 'blue',
+                        'title'      => lang('Backoffice.nav_document_types'),
+                        'desc'       => lang('Backoffice.modules_desc_document_types'),
+                        'url'        => site_url('backoffice/document-types'),
+                        'permission' => 'backoffice/document-types',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_appeals'),
+                'icon'  => 'appeals',
+                'items' => [
+                    [
+                        'icon'       => 'appeals',
+                        'color'      => 'purple',
+                        'title'      => lang('Backoffice.nav_appeals'),
+                        'desc'       => lang('Backoffice.svc_appeal_desc'),
+                        'url'        => site_url('backoffice/appeals'),
+                        'permission' => 'backoffice/appeals',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_summons'),
+                'icon'  => 'summons',
+                'items' => [
+                    [
+                        'icon'       => 'summons',
+                        'color'      => 'orange',
+                        'title'      => lang('Backoffice.nav_summons_list'),
+                        'desc'       => lang('Backoffice.svc_summons_desc'),
+                        'url'        => site_url('backoffice/summons'),
+                        'permission' => 'backoffice/summons',
+                    ],
+                    [
+                        'icon'       => 'summons',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_summons_statuses'),
+                        'desc'       => lang('Backoffice.modules_desc_summons_statuses'),
+                        'url'        => site_url('backoffice/summons-statuses'),
+                        'permission' => 'backoffice/summons-statuses',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_hearings'),
+                'icon'  => 'hearings',
+                'items' => [
+                    [
+                        'icon'       => 'hearings',
+                        'color'      => 'blue',
+                        'title'      => lang('Backoffice.nav_hearings_list'),
+                        'desc'       => lang('Backoffice.svc_hearing_desc'),
+                        'url'        => site_url('backoffice/hearings'),
+                        'permission' => 'backoffice/hearings',
+                    ],
+                    [
+                        'icon'       => 'hearings',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_hearing_statuses'),
+                        'desc'       => lang('Backoffice.modules_desc_hearing_statuses'),
+                        'url'        => site_url('backoffice/hearing-statuses'),
+                        'permission' => 'backoffice/hearing-statuses',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_verdicts'),
+                'icon'  => 'verdicts',
+                'items' => [
+                    [
+                        'icon'       => 'verdicts',
+                        'color'      => 'rose',
+                        'title'      => lang('Backoffice.nav_verdicts_list'),
+                        'desc'       => lang('Backoffice.svc_judgment_desc'),
+                        'url'        => site_url('backoffice/verdicts'),
+                        'permission' => 'backoffice/verdicts',
+                    ],
+                    [
+                        'icon'       => 'verdicts',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_verdict_types'),
+                        'desc'       => lang('Backoffice.modules_desc_verdict_types'),
+                        'url'        => site_url('backoffice/verdict-types'),
+                        'permission' => 'backoffice/verdict-types',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_case_transfers'),
+                'icon'  => 'transfers',
+                'items' => [
+                    [
+                        'icon'       => 'transfers',
+                        'color'      => 'amber',
+                        'title'      => lang('Backoffice.nav_case_transfers_list'),
+                        'desc'       => lang('Backoffice.modules_desc_transfers'),
+                        'url'        => site_url('backoffice/transfers'),
+                        'permission' => 'backoffice/transfers',
+                    ],
+                    [
+                        'icon'       => 'transfers',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_transfer_statuses'),
+                        'desc'       => lang('Backoffice.modules_desc_transfer_statuses'),
+                        'url'        => site_url('backoffice/transfer-statuses'),
+                        'permission' => 'backoffice/transfer-statuses',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_court_jurisdiction'),
+                'icon'  => 'jurisdictions',
+                'items' => [
+                    [
+                        'icon'       => 'jurisdictions',
+                        'color'      => 'green',
+                        'title'      => lang('Backoffice.nav_court_jurisdictions'),
+                        'desc'       => lang('Backoffice.svc_juris_desc'),
+                        'url'        => site_url('backoffice/court-jurisdictions'),
+                        'permission' => 'backoffice/court-jurisdictions',
+                    ],
+                    [
+                        'icon'       => 'jurisdictions',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_court_jurisdiction_config'),
+                        'desc'       => lang('Backoffice.modules_desc_jurisdiction_config'),
+                        'url'        => site_url('backoffice/court-jurisdiction-configs'),
+                        'permission' => 'backoffice/court-jurisdiction-configs',
+                    ],
+                    [
+                        'icon'       => 'jurisdictions',
+                        'color'      => 'blue',
+                        'title'      => lang('Backoffice.nav_jurisdiction_levels'),
+                        'desc'       => lang('Backoffice.modules_desc_jurisdiction_levels'),
+                        'url'        => site_url('backoffice/jurisdiction-levels'),
+                        'permission' => 'backoffice/jurisdiction-levels',
+                    ],
+                    [
+                        'icon'       => 'jurisdictions',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_jurisdiction_level_config'),
+                        'desc'       => lang('Backoffice.modules_desc_jurisdiction_level_config'),
+                        'url'        => site_url('backoffice/jurisdiction-level-configs'),
+                        'permission' => 'backoffice/jurisdiction-level-configs',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_notifications'),
+                'icon'  => 'notifications',
+                'items' => [
+                    [
+                        'icon'       => 'notifications',
+                        'color'      => 'teal',
+                        'title'      => lang('Backoffice.nav_ntf_complainants'),
+                        'desc'       => lang('Backoffice.modules_desc_ntf_complainants'),
+                        'url'        => site_url('backoffice/notifications/complainants'),
+                        'permission' => 'backoffice/notifications/complainants',
+                    ],
+                    [
+                        'icon'       => 'notifications',
+                        'color'      => 'blue',
+                        'title'      => lang('Backoffice.nav_ntf_users'),
+                        'desc'       => lang('Backoffice.modules_desc_ntf_users'),
+                        'url'        => site_url('backoffice/notifications/users'),
+                        'permission' => 'backoffice/notifications/users',
+                    ],
+                ],
+            ],
+            [
+                'label' => lang('Backoffice.nav_logs'),
+                'icon'  => 'logs',
+                'items' => [
+                    [
+                        'icon'       => 'logs',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_logs_complainants'),
+                        'desc'       => lang('Backoffice.modules_desc_logs_complainants'),
+                        'url'        => site_url('backoffice/system-logs/complainants'),
+                        'permission' => 'backoffice/system-logs/complainants',
+                    ],
+                    [
+                        'icon'       => 'logs',
+                        'color'      => 'slate',
+                        'title'      => lang('Backoffice.nav_logs_users'),
+                        'desc'       => lang('Backoffice.modules_desc_logs_users'),
+                        'url'        => site_url('backoffice/system-logs/users'),
+                        'permission' => 'backoffice/system-logs/users',
+                    ],
+                ],
+            ],
         ];
+
+        // Filter each group's items by permission; remove empty groups.
+        $filtered = [];
+        foreach ($all as $group) {
+            $items = [];
+            foreach ($group['items'] as $item) {
+                $perm = (string) ($item['permission'] ?? '');
+                if ($isAdmin || $perm === '' || BackofficeAccess::can($perm)) {
+                    $items[] = $item;
+                }
+            }
+            if ($items !== []) {
+                $group['items'] = $items;
+                $filtered[]     = $group;
+            }
+        }
+
+        return $filtered;
     }
 
-    public function index()
+    /**
+     * Administrator profiles can always see all home modules.
+     */
+    private function isAdministratorProfile(): bool
     {
-        $tab = $this->request->getGet('tab') === 'admin' ? 'admin' : 'court';
+        $profileId = (int) (session(BackofficeAccess::SESSION_PROFIL_ID) ?? 0);
+        if ($profileId < 1) {
+            return false;
+        }
 
-        return view('Modules\Administration\Views\portal', [
-            'title'    => lang('Backoffice.page_title'),
-            'active'   => 'dashboard',
-            'tab'      => $tab,
-            'services' => $this->services($tab),
-            'user'     => [
-                'name' => lang('Backoffice.user_sample'),
-                'role' => lang('Backoffice.role_sample'),
-            ],
-        ]);
-    }
+        try {
+            $row = db_connect()
+                ->table('administration.profil')
+                ->select('code_profil, libelle_profil')
+                ->where('profil_id', $profileId)
+                ->get()
+                ->getRowArray();
+        } catch (\Throwable $e) {
+            return false;
+        }
 
-    public function module(string $key)
-    {
-        $titles = $this->moduleTitles();
-        $titleKey = $titles[$key] ?? null;
-        $moduleTitle = $titleKey ? lang($titleKey) : ucfirst(str_replace(['_', '-'], ' ', $key));
+        $code  = mb_strtolower(trim((string) ($row['code_profil'] ?? '')));
+        $label = mb_strtolower(trim((string) ($row['libelle_profil'] ?? '')));
 
-        return view('Modules\Administration\Views\module', [
-            'title'        => $moduleTitle . ' — ' . lang('Backoffice.app_name'),
-            'active'       => $key,
-            'key'          => $key,
-            'moduleTitle'  => $moduleTitle,
-            'user'         => [
-                'name' => lang('Backoffice.user_sample'),
-                'role' => lang('Backoffice.role_sample'),
-            ],
-        ]);
+        return $code === 'administrator'
+            || $code === 'admin'
+            || str_contains($label, 'administrator')
+            || str_contains($label, 'administrateur')
+            || str_contains($label, 'admin');
     }
 }

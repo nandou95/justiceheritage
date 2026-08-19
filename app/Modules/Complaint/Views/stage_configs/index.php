@@ -19,7 +19,7 @@
     <form class="bo-filters" method="get" action="<?= site_url('backoffice/complaint-stage-configs') ?>">
         <?= view('partials/bo_filters_head', [
             'filters' => $filters ?? [],
-            'filterKeys' => ['niveau_juridiction_id', 'status'],
+            'filterKeys' => ['type_plainte_id', 'niveau_juridiction_id', 'status'],
             'resetUrl' => site_url('backoffice/complaint-stage-configs'),
             'lead' => lang('Backoffice.filters_lead'),
         ]) ?>
@@ -27,6 +27,15 @@
             <div class="bo-filter-group">
                 <p class="bo-filter-group-title"><i class="bi bi-building" aria-hidden="true"></i> <?= esc(lang('Backoffice.filter_group_court')) ?></p>
                 <div class="bo-filter-fields">
+                    <div class="bo-filter-field">
+                        <label class="form-label"><?= esc(lang('Backoffice.cmp_field_type')) ?></label>
+                        <select class="form-select" name="type_plainte_id">
+                            <option value=""><?= esc(lang('Backoffice.filter_all')) ?></option>
+                            <?php foreach ($complaintTypes as $opt): ?>
+                                <option value="<?= esc($opt['id']) ?>" <?= (string) ($filters['type_plainte_id'] ?? '') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div class="bo-filter-field">
                         <label class="form-label"><?= esc(lang('Backoffice.csc_filter_level_current')) ?></label>
                         <select class="form-select" name="niveau_juridiction_id">
@@ -65,6 +74,7 @@
             <thead>
                 <tr>
                     <th><?= esc(lang('Backoffice.csc_col_stage_current')) ?></th>
+                    <th><?= esc(lang('Backoffice.cmp_field_type')) ?></th>
                     <th><?= esc(lang('Backoffice.csc_col_level_current')) ?></th>
                     <th><?= esc(lang('Backoffice.csc_col_action_current')) ?></th>
                     <th><?= esc(lang('Backoffice.csc_col_stage_next')) ?></th>
@@ -78,6 +88,7 @@
             <?php foreach ($items as $row): ?>
                 <tr>
                     <td><?= esc($row['etape_actuel']) ?></td>
+                    <td><?= esc($row['complaint_type']) ?></td>
                     <td><?= esc($row['niveau_actuel']) ?></td>
                     <td><?= esc($row['action_actuel']) ?></td>
                     <td><?= esc($row['etape_suivant']) ?></td>
@@ -89,6 +100,7 @@
                             <?php if (can_access('backoffice/complaint-stage-configs/edit')): ?>
                             <button class="btn btn-bo-icon" type="button" data-bo-csc-edit
                                 data-id="<?= esc($row['id']) ?>"
+                                data-type-plainte="<?= esc($row['type_plainte_id']) ?>"
                                 data-niveau-actuel="<?= esc($row['niveau_actuel_id']) ?>"
                                 data-etape-actuel="<?= esc($row['etape_actuel_id']) ?>"
                                 data-action-id="<?= esc($row['action_id']) ?>"
@@ -131,6 +143,15 @@
             </div>
             <div class="modal-body">
                 <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label" for="type_plainte_id"><?= esc(lang('Backoffice.cmp_field_type')) ?> *</label>
+                        <select class="form-select" id="type_plainte_id" name="type_plainte_id" required>
+                            <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
+                            <?php foreach ($complaintTypes as $opt): ?>
+                                <option value="<?= esc($opt['id']) ?>"><?= esc($opt['label']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div class="col-12"><h3 class="bo-form-section-title"><?= esc(lang('Backoffice.csc_section_current')) ?></h3></div>
                     <div class="col-md-6">
                         <label class="form-label" for="niveau_juridiction_actuel_id"><?= esc(lang('Backoffice.csc_field_level_current')) ?> *</label>

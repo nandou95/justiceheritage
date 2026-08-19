@@ -18,6 +18,7 @@ use Modules\Complaint\Models\RolePersonneModel;
 use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
 use Modules\CourtJurisdiction\Models\ConfigurationNiveauJuridictionModel;
+use Modules\CourtJurisdiction\Models\ConfigurationJuridictionModel;
 use Modules\CourtJurisdiction\Models\JuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 use Modules\People\Models\PersonneModel;
@@ -41,6 +42,7 @@ class BackofficeAppealService
     private JuridictionModel $courts;
     private NiveauJuridictionModel $levels;
     private ConfigurationNiveauJuridictionModel $levelHierarchy;
+    private ConfigurationJuridictionModel $courtHierarchy;
     private PersonneModel $people;
     private AuditLogModel $audit;
 
@@ -60,6 +62,7 @@ class BackofficeAppealService
         $this->courts          = new JuridictionModel();
         $this->levels          = new NiveauJuridictionModel();
         $this->levelHierarchy  = new ConfigurationNiveauJuridictionModel();
+        $this->courtHierarchy  = new ConfigurationJuridictionModel();
         $this->people          = new PersonneModel();
         $this->audit           = new AuditLogModel();
     }
@@ -160,7 +163,7 @@ class BackofficeAppealService
         }
 
             return array_map(function (array $row): array {
-            $next = $this->nextLevelFor((int) ($row['niveau_juridiction_id'] ?? 0));
+            $next = $this->nextLevelFor((int) ($row['niveau_juridiction_id'] ?? 0), (int) ($row['type_plainte_id'] ?? 0));
 
             return [
                 'id'                    => (int) $row['plainte_id'],
@@ -175,9 +178,9 @@ class BackofficeAppealService
         }, $rows);
     }
 
-    public function nextLevelFor(int $currentNiveauId): ?int
+    public function nextLevelFor(int $currentNiveauId, int $typePlainteId): ?int
     {
-        return $this->levelHierarchy->parentLevelId($currentNiveauId);
+        return $this->levelHierarchy->parentLevelId($currentNiveauId, $typePlainteId);
     }
 
     public function isWithinDeadline(?string $deadline, ?string $appealDate = null): bool
@@ -214,10 +217,13 @@ class BackofficeAppealService
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_parent')]];
         }
 
-        $nextLevel = $this->nextLevelFor((int) $parent['niveau_juridiction_id']);
+        $nextLevel = $this->nextLevelFor((int) $parent['niveau_juridiction_id'], (int) ($parent['type_plainte_id'] ?? 0));
         $niveauId  = (int) $input['niveau_juridiction_id'];
         if (! $nextLevel || $niveauId !== $nextLevel) {
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_level_hierarchy')]];
+        }
+        if (! $this->configuredParentCourt((int) $parent['juridiction_id'], (int) $input['juridiction_id'], (int) ($parent['type_plainte_id'] ?? 0))) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_type_court')]];
         }
 
         $court = $this->courts->find((int) $input['juridiction_id']);
@@ -225,10 +231,11 @@ class BackofficeAppealService
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_court_level')]];
         }
 
+        $typeId    = (int) ($parent['type_plainte_id'] ?? 0);
         $statusId  = $this->statuses->findDefaultId($niveauId);
-        $stageOpts = $this->stages->options($niveauId, true);
+        $stageOpts = $this->stages->options($niveauId, true, $typeId ?: null);
         $stageId   = $stageOpts[0]['id'] ?? null;
-        if (! $statusId || ! $stageId) {
+        if (! $statusId || ! $stageId || $typeId < 1) {
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_defaults')]];
         }
 
@@ -246,7 +253,7 @@ class BackofficeAppealService
             'enregistre_par'        => $this->actorId(),
             'est_cree_par_plaigant' => false,
             'is_recours'            => true,
-            'type_plainte_id'       => 1,
+            'type_plainte_id'       => (int) ($parent['type_plainte_id'] ?? 0),
             'created_at'            => date('Y-m-d H:i:s'),
             'updated_at'            => date('Y-m-d H:i:s'),
         ];
@@ -335,10 +342,13 @@ class BackofficeAppealService
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_parent')]];
         }
 
-        $nextLevel = $this->nextLevelFor((int) $parent['niveau_juridiction_id']);
+        $nextLevel = $this->nextLevelFor((int) $parent['niveau_juridiction_id'], (int) ($parent['type_plainte_id'] ?? 0));
         $niveauId  = (int) $input['niveau_juridiction_id'];
         if (! $nextLevel || $niveauId !== $nextLevel) {
             return ['ok' => false, 'errors' => [lang('Backoffice.apl_err_level_hierarchy')]];
+        }
+        if (! $this->configuredParentCourt((int) $parent['juridiction_id'], (int) $input['juridiction_id'], (int) ($parent['type_plainte_id'] ?? 0))) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_type_court')]];
         }
 
         $nouvelleId = (int) $existing['nouvelle_plainte_id'];
@@ -690,5 +700,15 @@ class BackofficeAppealService
         $id = session('backoffice_user_id');
 
         return $id ? (int) $id : null;
+    }
+
+    private function configuredParentCourt(int $courtId, int $parentCourtId, int $typePlainteId): bool
+    {
+        return $typePlainteId > 0 && $this->courtHierarchy->builder()
+            ->where('juridiction_id', $courtId)
+            ->where('juridiction_parent_id', $parentCourtId)
+            ->where('type_plainte_id', $typePlainteId)
+            ->where('(is_active IS NULL OR is_active = TRUE)', null, false)
+            ->countAllResults() > 0;
     }
 }

@@ -5,6 +5,7 @@ namespace Modules\Complaint\Controllers;
 use CodeIgniter\HTTP\ResponseInterface;
 use Modules\Administration\Models\ProfilModel;
 use Modules\Complaint\Services\ComplaintStageService;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 
 class ComplaintStages extends \App\Controllers\BaseController
@@ -20,18 +21,21 @@ class ComplaintStages extends \App\Controllers\BaseController
     {
         $status   = $this->request->getGet('status');
         $niveauId = $this->request->getGet('niveau_juridiction_id');
+        $typeId   = $this->request->getGet('type_plainte_id');
         $isActive = $this->parseStatus($status);
         $niveau   = ($niveauId !== null && $niveauId !== '') ? (int) $niveauId : null;
 
         return view('Modules\Complaint\Views\stages\index', [
             'title'   => lang('Backoffice.cs_title'),
             'active'  => 'complaint-stages',
-            'items'   => $this->service->list($isActive, $niveau && $niveau > 0 ? $niveau : null),
+            'items'   => $this->service->list($isActive, $niveau && $niveau > 0 ? $niveau : null, $typeId ? (int) $typeId : null),
             'filters' => [
                 'status'                => $status,
                 'niveau_juridiction_id' => $niveauId,
+                'type_plainte_id'       => $typeId,
             ],
             'levels' => (new NiveauJuridictionModel())->options(),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'status' => $status,
             'user'   => $this->sampleUser(),
         ]);
@@ -45,6 +49,7 @@ class ComplaintStages extends \App\Controllers\BaseController
             'mode'     => 'create',
             'record'   => $this->emptyRecord(),
             'levels'   => (new NiveauJuridictionModel())->options(),
+            'complaintTypes' => (new TypePlainteModel())->options(true),
             'profiles' => (new ProfilModel())->options(),
             'user'     => $this->sampleUser(),
         ]);
@@ -75,6 +80,7 @@ class ComplaintStages extends \App\Controllers\BaseController
             'mode'     => 'edit',
             'record'   => $record,
             'levels'   => (new NiveauJuridictionModel())->options(),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
             'profiles' => (new ProfilModel())->options($assignedIds),
             'user'     => $this->sampleUser(),
         ]);
@@ -236,6 +242,7 @@ class ComplaintStages extends \App\Controllers\BaseController
             'etape_plainte_id'          => null,
             'description_etape_plainte' => old('description_etape_plainte'),
             'niveau_juridiction_id'     => old('niveau_juridiction_id'),
+            'type_plainte_id'           => old('type_plainte_id'),
             'is_convocation'            => old('is_convocation'),
             'is_audience'               => old('is_audience'),
             'profil_ids'                => old('profil_ids') ?: [],

@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="<?= esc(lang('Portal.app_name')) ?>">
     <title><?= esc($title ?? lang('Portal.app_name')) ?></title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/outfit-latin-400.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="<?= public_asset('assets/vendor/fonts/fraunces-latin-600.woff2') ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="<?= public_asset('assets/css/fonts.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/vendor/bootstrap/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= public_asset('assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/vendor/datatables/dataTables.bootstrap5.min.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/css/public.css') ?>">
     <link rel="stylesheet" href="<?= public_asset('assets/css/portal.css') ?>">
@@ -161,11 +162,11 @@
             }
         };
     </script>
-    <script src="<?= public_asset('assets/vendor/jquery/jquery.min.js') ?>"></script>
     <script src="<?= public_asset('assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
     <script src="<?= public_asset('assets/vendor/datatables/dataTables.min.js') ?>"></script>
     <script src="<?= public_asset('assets/vendor/datatables/dataTables.bootstrap5.min.js') ?>"></script>
     <script src="<?= public_asset('assets/js/public.js') ?>"></script>
+    <script src="<?= public_asset('assets/js/session-guard.js') ?>"></script>
     <script src="<?= public_asset('assets/js/portal.js') ?>"></script>
     <?= $this->renderSection('scripts') ?>
 </body>

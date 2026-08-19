@@ -44,6 +44,29 @@ Options -Indexes
 	ErrorDocument 404 index.php
 </IfModule>
 
+# Long-cache static files. public_asset() appends ?v=filemtime so deploys still bust.
+<IfModule mod_expires.c>
+	ExpiresActive On
+	ExpiresByType text/css "access plus 30 days"
+	ExpiresByType application/javascript "access plus 30 days"
+	ExpiresByType application/x-javascript "access plus 30 days"
+	ExpiresByType font/woff "access plus 1 year"
+	ExpiresByType font/woff2 "access plus 1 year"
+	ExpiresByType application/font-woff "access plus 1 year"
+	ExpiresByType application/font-woff2 "access plus 1 year"
+	ExpiresByType image/jpeg "access plus 30 days"
+	ExpiresByType image/png "access plus 30 days"
+	ExpiresByType image/gif "access plus 30 days"
+	ExpiresByType image/svg+xml "access plus 30 days"
+	ExpiresByType image/webp "access plus 30 days"
+	ExpiresByType image/x-icon "access plus 30 days"
+</IfModule>
+<IfModule mod_headers.c>
+	<FilesMatch "\.(css|js|woff2?|ttf|otf|eot|png|jpe?g|gif|svg|ico|webp)$">
+		Header set Cache-Control "public, max-age=2592000"
+	</FilesMatch>
+</IfModule>
+
 # Disable server signature start
 ServerSignature Off
 # Disable server signature end

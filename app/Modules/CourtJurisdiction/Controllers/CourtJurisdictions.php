@@ -115,6 +115,7 @@ class CourtJurisdictions extends \App\Controllers\BaseController
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id') ? (int) $this->request->getGet('niveau_juridiction_id') : null,
             'province_id'           => $this->request->getGet('province_id') ? (int) $this->request->getGet('province_id') : null,
             'commune_id'            => $this->request->getGet('commune_id') ? (int) $this->request->getGet('commune_id') : null,
+            'type_plainte_id'       => $this->request->getGet('type_plainte_id') ? (int) $this->request->getGet('type_plainte_id') : null,
             'active_only'           => true,
         ]));
 

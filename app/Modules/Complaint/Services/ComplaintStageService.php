@@ -6,6 +6,7 @@ use Modules\Administration\Models\AuditLogModel;
 use Modules\Administration\Models\ProfilModel;
 use Modules\Complaint\Models\EtapePlainteActionModel;
 use Modules\Complaint\Models\EtapePlainteModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\Complaint\Models\EtapePlainteProfilModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 
@@ -37,10 +38,10 @@ class ComplaintStageService
     /**
      * @return list<array<string, mixed>>
      */
-    public function list(?bool $isActive = null, ?int $niveauId = null): array
+    public function list(?bool $isActive = null, ?int $niveauId = null, ?int $typePlainteId = null): array
     {
         try {
-            $rows = $this->stages->listWithCounts($isActive, $niveauId);
+            $rows = $this->stages->listWithCounts($isActive, $niveauId, $typePlainteId);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list complaint stages: {message}', ['message' => $e->getMessage()]);
 
@@ -55,6 +56,8 @@ class ComplaintStageService
                 'description'     => $row['description_etape_plainte'] ?? '',
                 'level'           => $row['desc_niveau_juridiction'] ?? '—',
                 'niveau_id'       => (int) ($row['niveau_juridiction_id'] ?? 0),
+                'type_plainte_id' => (int) ($row['type_plainte_id'] ?? 0),
+                'complaint_type'  => $row['description_type_plainte'] ?? '—',
                 'profiles_count'  => (int) ($row['profiles_count'] ?? 0),
                 'actions_count'   => (int) ($row['actions_count'] ?? 0),
                 'is_convocation'  => db_bool($row['is_convocation'] ?? false),
@@ -75,7 +78,9 @@ class ComplaintStageService
             return null;
         }
 
-        $row['profil_ids'] = $this->stages->profileIds($id);
+        $row['profil_ids']     = $this->stages->profileIds($id);
+        $row['is_convocation'] = db_bool($row['is_convocation'] ?? false);
+        $row['is_audience']    = db_bool($row['is_audience'] ?? false);
 
         return $row;
     }
@@ -416,6 +421,10 @@ class ComplaintStageService
         if ($niveauId < 1 || ! $this->levels->find($niveauId)) {
             $errors[] = lang('Backoffice.cs_err_level');
         }
+        $typeId = (int) ($input['type_plainte_id'] ?? 0);
+        if ($typeId < 1 || ! (new TypePlainteModel())->find($typeId)) {
+            $errors[] = lang('Backoffice.cs_err_type');
+        }
 
         $profilIds = $this->extractProfilIds($input);
         if ($profilIds === []) {
@@ -447,6 +456,7 @@ class ComplaintStageService
         return [
             'description_etape_plainte' => trim((string) ($input['description_etape_plainte'] ?? '')),
             'niveau_juridiction_id'     => (int) ($input['niveau_juridiction_id'] ?? 0),
+            'type_plainte_id'           => (int) ($input['type_plainte_id'] ?? 0),
             'is_convocation'            => $this->toBool($input['is_convocation'] ?? false),
             'is_audience'               => $this->toBool($input['is_audience'] ?? false),
         ];
@@ -501,7 +511,7 @@ class ComplaintStageService
 
     private function toBool(mixed $value): bool
     {
-        return $value === true || $value === 1 || $value === '1' || $value === 'true' || $value === 'on';
+        return db_bool($value);
     }
 
     private function actorId(): ?int

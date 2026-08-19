@@ -243,7 +243,7 @@ return [
     'login_visual_text'  => 'Votre plainte reste confidentielle, du dépôt communal jusqu’à l’appel régional final.',
     'login_2fa_title'    => 'Vérification à deux facteurs — JusticeHeritage',
     'login_2fa_h1'       => 'Saisir le code de vérification',
-    'login_2fa_lead'     => 'Nous avons envoyé un code à 6 chiffres à {0}. Il est valable pendant 1 minute.',
+    'login_2fa_lead'     => 'Nous avons envoyé un code à 6 chiffres à {0}. Il est valable pendant 5 minutes.',
     'login_2fa_code'     => 'Code de vérification',
     'login_2fa_submit'   => 'Vérifier et se connecter',
     'login_2fa_resend'   => 'Demander un nouveau code',
@@ -255,5 +255,6 @@ return [
     'login_err_max_attempts'   => 'Trop de tentatives incorrectes. Veuillez vous reconnecter.',
     'login_err_session'        => 'Votre session de vérification a expiré. Veuillez vous reconnecter.',
     'login_err_required'       => 'Veuillez vous connecter pour accéder au portail du plaignant.',
+    'login_err_idle_timeout'   => 'Votre session a expiré pour cause d’inactivité. Veuillez vous reconnecter.',
     'login_code_sent'          => 'Un nouveau code de vérification a été envoyé à votre e-mail.',
 ];

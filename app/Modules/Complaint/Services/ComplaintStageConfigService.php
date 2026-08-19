@@ -6,6 +6,7 @@ use Modules\Administration\Models\AuditLogModel;
 use Modules\Complaint\Models\ConfigurationEtapePlainteModel;
 use Modules\Complaint\Models\EtapePlainteActionModel;
 use Modules\Complaint\Models\EtapePlainteModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 
 class ComplaintStageConfigService
@@ -33,10 +34,10 @@ class ComplaintStageConfigService
     /**
      * @return list<array<string, mixed>>
      */
-    public function list(?int $niveauActuelId = null, ?bool $isActive = null): array
+    public function list(?int $niveauActuelId = null, ?bool $isActive = null, ?int $typePlainteId = null): array
     {
         try {
-            $rows = $this->configs->listFiltered($niveauActuelId, $isActive);
+            $rows = $this->configs->listFiltered($niveauActuelId, $isActive, $typePlainteId);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list stage configs: {message}', ['message' => $e->getMessage()]);
 
@@ -51,6 +52,8 @@ class ComplaintStageConfigService
                 'etape_actuel_id'   => (int) $row['etape_plainte_actuel_id'],
                 'etape_suivant_id'  => (int) $row['etape_plainte_suivant_id'],
                 'action_id'         => (int) ($row['etape_plainte_action_id'] ?? 0),
+                'type_plainte_id'   => (int) ($row['type_plainte_id'] ?? 0),
+                'complaint_type'    => $row['description_type_plainte'] ?? '—',
                 'etape_actuel'      => $row['etape_actuel'] ?? '',
                 'etape_suivant'     => $row['etape_suivant'] ?? '',
                 'action_actuel'     => $row['action_actuel'] ?? '—',
@@ -169,6 +172,11 @@ class ComplaintStageConfigService
         $suivantId     = (int) ($input['etape_plainte_suivant_id'] ?? 0);
         $actionId      = (int) ($input['etape_plainte_action_id'] ?? 0);
         $urlRoute      = trim((string) ($input['url_route'] ?? ''));
+        $typeId        = (int) ($input['type_plainte_id'] ?? 0);
+
+        if ($typeId < 1 || ! (new TypePlainteModel())->find($typeId)) {
+            $errors[] = lang('Backoffice.csc_err_type');
+        }
 
         if ($niveauActuel < 1 || ! $this->levels->find($niveauActuel)) {
             $errors[] = lang('Backoffice.csc_err_level_current');
@@ -184,12 +192,16 @@ class ComplaintStageConfigService
             $errors[] = lang('Backoffice.csc_err_stage_current');
         } elseif ((int) ($actuel['niveau_juridiction_id'] ?? 0) !== $niveauActuel) {
             $errors[] = lang('Backoffice.csc_err_stage_level_current');
+        } elseif ((int) ($actuel['type_plainte_id'] ?? 0) !== $typeId) {
+            $errors[] = lang('Backoffice.csc_err_stage_type');
         }
 
         if (! $suivant) {
             $errors[] = lang('Backoffice.csc_err_stage_next');
         } elseif ((int) ($suivant['niveau_juridiction_id'] ?? 0) !== $niveauSuivant) {
             $errors[] = lang('Backoffice.csc_err_stage_level_next');
+        } elseif ((int) ($suivant['type_plainte_id'] ?? 0) !== $typeId) {
+            $errors[] = lang('Backoffice.csc_err_stage_type');
         }
 
         if ($actionId < 1) {
@@ -206,7 +218,7 @@ class ComplaintStageConfigService
             $actuelId > 0
             && $actionId > 0
             && $suivantId > 0
-            && $this->configs->transitionExists($actuelId, $actionId, $suivantId, $ignoreId)
+            && $this->configs->transitionExists($actuelId, $actionId, $suivantId, $typeId, $ignoreId)
         ) {
             $errors[] = lang('Backoffice.csc_err_duplicate');
         }
@@ -233,6 +245,7 @@ class ComplaintStageConfigService
             'etape_plainte_suivant_id' => (int) ($input['etape_plainte_suivant_id'] ?? 0),
             'etape_plainte_action_id'  => (int) ($input['etape_plainte_action_id'] ?? 0),
             'url_route'                => trim((string) ($input['url_route'] ?? '')),
+            'type_plainte_id'          => (int) ($input['type_plainte_id'] ?? 0),
         ];
     }
 

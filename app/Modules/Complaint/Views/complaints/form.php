@@ -128,6 +128,17 @@ $partySelect = static function (
                     <legend class="bo-form-section-title"><?= esc(lang('Backoffice.cmp_wizard_step1_title')) ?></legend>
                     <p class="bo-wizard-step-lead"><?= esc(lang('Backoffice.cmp_wizard_step1_lead')) ?></p>
                     <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="type_plainte_id"><?= esc(lang('Backoffice.cmp_field_type')) ?> *</label>
+                            <select class="form-select" id="type_plainte_id" name="type_plainte_id" required data-review-label <?= $isEdit ? 'disabled' : '' ?>>
+                                <option value=""><?= esc(lang('Backoffice.select_placeholder')) ?></option>
+                                <?php foreach ($complaintTypes as $opt): ?>
+                                    <option value="<?= esc($opt['id']) ?>" <?= (string) $val($record, 'type_plainte_id') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <?php if ($isEdit): ?><input type="hidden" name="type_plainte_id" value="<?= esc($val($record, 'type_plainte_id')) ?>"><?php endif; ?>
+                            <div class="invalid-feedback"><?= esc(lang('Backoffice.validation_required')) ?></div>
+                        </div>
                         <div class="col-12">
                             <label class="form-label" for="objet"><?= esc(lang('Backoffice.cmp_field_objet')) ?> *</label>
                             <input class="form-control" id="objet" name="objet" value="<?= esc($val($record, 'objet')) ?>" required maxlength="255" data-review-label>

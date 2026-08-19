@@ -185,6 +185,17 @@ class JuridictionModel extends Model
         if (! empty($filters['commune_id'])) {
             $builder->where('commune_id', (int) $filters['commune_id']);
         }
+        if (! empty($filters['type_plainte_id'])) {
+            $typeId = (int) $filters['type_plainte_id'];
+            $builder->where(
+                'EXISTS (SELECT 1 FROM juridiction.configuration_juridiction cj'
+                . ' WHERE cj.juridiction_id = juridiction.juridiction_id'
+                . ' AND cj.type_plainte_id = ' . $typeId
+                . ' AND (cj.is_active IS NULL OR cj.is_active = TRUE))',
+                null,
+                false
+            );
+        }
 
         $rows = $builder->get()->getResultArray();
 

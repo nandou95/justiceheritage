@@ -45,6 +45,8 @@ class PlainteModel extends Model
                 p.niveau_juridiction_id,
                 p.statut_plainte_id,
                 p.etape_plainte_id,
+                p.type_plainte_id,
+                tp.description_type_plainte,
                 j.nom_juridiction,
                 j.province_id,
                 j.commune_id,
@@ -60,6 +62,7 @@ class PlainteModel extends Model
             LEFT JOIN juridiction.niveau_juridiction AS nj ON nj.niveau_juridiction_id = p.niveau_juridiction_id
             LEFT JOIN plainte.etape_plainte AS etape ON etape.etape_plainte_id = p.etape_plainte_id
             LEFT JOIN plainte.statut_plainte AS stpl ON stpl.statut_plainte_id = p.statut_plainte_id
+            LEFT JOIN plainte.type_plainte AS tp ON tp.type_plainte_id = p.type_plainte_id
             WHERE 1 = 1
         SQL;
 
@@ -84,6 +87,10 @@ class PlainteModel extends Model
             $from .= ' AND p.statut_plainte_id = ?';
             $params[] = (int) $filters['statut_plainte_id'];
         }
+        if (! empty($filters['type_plainte_id'])) {
+            $from .= ' AND p.type_plainte_id = ?';
+            $params[] = (int) $filters['type_plainte_id'];
+        }
         if (! empty($filters['date_depot'])) {
             $from .= ' AND p.date_depot::date = ?::date';
             $params[] = $filters['date_depot'];
@@ -91,13 +98,7 @@ class PlainteModel extends Model
         $link = $this->personneLinkClause(isset($filters['personne_id']) ? (int) $filters['personne_id'] : null);
         $from .= $link['sql'];
         $params = array_merge($params, $link['params']);
-        $search = $pager->searchClause([
-            'p.numero_dossier',
-            'p.objet',
-            'j.nom_juridiction',
-            'etape.description_etape_plainte',
-            'stpl.description_statut_plainte',
-        ], $params);
+        $search = $this->complaintListSearch($pager, $params);
 
         return $pager->paginateFromWhere(
             $select,
@@ -120,12 +121,14 @@ class PlainteModel extends Model
                 j.commune_id,
                 nj.desc_niveau_juridiction,
                 etape.description_etape_plainte,
-                stpl.description_statut_plainte
+                stpl.description_statut_plainte,
+                tp.description_type_plainte
             FROM plainte.plainte AS p
             LEFT JOIN juridiction.juridiction AS j ON j.juridiction_id = p.juridiction_id
             LEFT JOIN juridiction.niveau_juridiction AS nj ON nj.niveau_juridiction_id = p.niveau_juridiction_id
             LEFT JOIN plainte.etape_plainte AS etape ON etape.etape_plainte_id = p.etape_plainte_id
             LEFT JOIN plainte.statut_plainte AS stpl ON stpl.statut_plainte_id = p.statut_plainte_id
+            LEFT JOIN plainte.type_plainte AS tp ON tp.type_plainte_id = p.type_plainte_id
             WHERE p.plainte_id = ?
             LIMIT 1
         SQL;
@@ -626,6 +629,57 @@ class PlainteModel extends Model
     public function findMinistryById(int $plainteId): ?array
     {
         return $this->findWithParentById($plainteId, 4);
+    }
+
+    /**
+     * Search case number, subject, description, court, type, stage, status, parties, and parcels.
+     *
+     * @param list<mixed> $params
+     * @return array{sql:string,params:list<mixed>}
+     */
+    private function complaintListSearch(ListPager $pager, array $params): array
+    {
+        $search = $pager->searchClause([
+            'p.numero_dossier',
+            'p.objet',
+            'p.description',
+            'j.nom_juridiction',
+            'nj.desc_niveau_juridiction',
+            'etape.description_etape_plainte',
+            'stpl.description_statut_plainte',
+            'tp.description_type_plainte',
+            "to_char(p.date_depot, 'YYYY-MM-DD')",
+        ], $params);
+
+        if ($pager->search === '' || $search['sql'] === '') {
+            return $search;
+        }
+
+        $like = $pager->likeNeedle();
+        $esc  = " ILIKE ? ESCAPE '\\'";
+        $extra = 'EXISTS (
+                SELECT 1
+                FROM plainte.plainte_role_personne prp_q
+                JOIN plaignant.personne pe_q ON pe_q.personne_id = prp_q.personne_id
+                WHERE prp_q.plainte_id = p.plainte_id
+                  AND (
+                       COALESCE(pe_q.nom_personne, \'\')' . $esc . '
+                    OR COALESCE(pe_q.prenom_personne, \'\')' . $esc . '
+                    OR (COALESCE(pe_q.nom_personne, \'\') || \' \' || COALESCE(pe_q.prenom_personne, \'\'))' . $esc . '
+                    OR COALESCE(pe_q.numero_cni, \'\')' . $esc . '
+                  )
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM plainte.plainte_parcelle parc_q
+                WHERE parc_q.plainte_id = p.plainte_id
+                  AND COALESCE(parc_q.localisation_parcelle, \'\')' . $esc . '
+            )';
+
+        $search['sql'] = substr($search['sql'], 0, -1) . ' OR ' . $extra . ')';
+        array_push($search['params'], $like, $like, $like, $like, $like);
+
+        return $search;
     }
 
     /**

@@ -300,7 +300,7 @@ class BackofficeTransferService
         try {
             $rows = $db->query("
                 SELECT pl.plainte_id, pl.numero_dossier, pl.objet, pl.niveau_juridiction_id,
-                       sp.description_statut_plainte
+                       pl.type_plainte_id, sp.description_statut_plainte
                 FROM plainte.plainte pl
                 LEFT JOIN plainte.statut_plainte sp ON sp.statut_plainte_id = pl.statut_plainte_id
                 WHERE pl.juridiction_id = ?
@@ -336,12 +336,13 @@ class BackofficeTransferService
             'id'                    => (int) $row['plainte_id'],
             'label'                 => trim(($row['numero_dossier'] ?? '') . ' — ' . ($row['objet'] ?? '')),
             'niveau_juridiction_id' => (int) ($row['niveau_juridiction_id'] ?? 0),
+            'type_plainte_id'       => (int) ($row['type_plainte_id'] ?? 0),
         ], $rows);
     }
 
-    public function nextLevelFor(int $niveauId): ?int
+    public function nextLevelFor(int $niveauId, int $typePlainteId): ?int
     {
-        return $this->levelHierarchy->parentLevelId($niveauId);
+        return $this->levelHierarchy->parentLevelId($niveauId, $typePlainteId);
     }
 
     /**
@@ -357,7 +358,11 @@ class BackofficeTransferService
         }
 
         $sourceNiveau = (int) ($source['niveau_juridiction_id'] ?? 0);
-        $nextNiveau   = $this->nextLevelFor($sourceNiveau);
+        $typePlainteId = (int) ($filters['type_plainte_id'] ?? 0);
+        if ($typePlainteId < 1) {
+            return ['next_niveau_id' => null, 'options' => []];
+        }
+        $nextNiveau   = $this->nextLevelFor($sourceNiveau, $typePlainteId);
         if (! $nextNiveau) {
             return ['next_niveau_id' => null, 'options' => []];
         }
@@ -367,6 +372,7 @@ class BackofficeTransferService
             $configured = $this->courtHierarchy->builder()
                 ->select('juridiction_parent_id')
                 ->where('juridiction_id', $sourceCourtId)
+                ->where('type_plainte_id', $typePlainteId)
                 ->where('(is_active IS NULL OR is_active = TRUE)', null, false)
                 ->get()
                 ->getResultArray();
@@ -612,13 +618,14 @@ class BackofficeTransferService
 
         $sourceNiveau = (int) ($source['niveau_juridiction_id'] ?? 0);
         $destNiveau   = (int) ($dest['niveau_juridiction_id'] ?? 0);
-        $nextNiveau   = $this->nextLevelFor($sourceNiveau);
+        $typePlainteId = (int) ($plainte['type_plainte_id'] ?? 0);
+        $nextNiveau   = $this->nextLevelFor($sourceNiveau, $typePlainteId);
 
         if (! $nextNiveau || $destNiveau !== $nextNiveau) {
             return [lang('Backoffice.trf_err_level_hierarchy')];
         }
 
-        $destPack = $this->destinationCourtsFor($sourceId);
+        $destPack = $this->destinationCourtsFor($sourceId, ['type_plainte_id' => $typePlainteId]);
         $allowedIds = array_map(static fn (array $o): int => (int) $o['id'], $destPack['options']);
         if ($allowedIds && ! in_array($destId, $allowedIds, true)) {
             return [lang('Backoffice.trf_err_dest_workflow')];

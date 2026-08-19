@@ -5,6 +5,7 @@ namespace Modules\CourtJurisdiction\Services;
 use Modules\Administration\Models\AuditLogModel;
 use Modules\CourtJurisdiction\Models\ConfigurationNiveauJuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
+use Modules\Complaint\Models\TypePlainteModel;
 
 class JurisdictionLevelConfigService
 {
@@ -25,10 +26,10 @@ class JurisdictionLevelConfigService
     /**
      * @return list<array<string, mixed>>
      */
-    public function list(?bool $isActive = null): array
+    public function list(?bool $isActive = null, ?int $typePlainteId = null): array
     {
         try {
-            $rows = $this->configs->listWithRelations($isActive);
+            $rows = $this->configs->listWithRelations($isActive, $typePlainteId);
         } catch (\Throwable $e) {
             log_message('error', 'Failed to list jurisdiction level configs: {message}', ['message' => $e->getMessage()]);
 
@@ -44,6 +45,8 @@ class JurisdictionLevelConfigService
                 'niveau_juridiction_parent_id' => (int) ($row['niveau_juridiction_parent_id'] ?? 0),
                 'level'                        => $row['desc_niveau_juridiction'] ?? '—',
                 'parent_level'                 => $row['parent_desc_niveau'] ?? '—',
+                'type_plainte_id'              => (int) ($row['type_plainte_id'] ?? 0),
+                'complaint_type'               => $row['description_type_plainte'] ?? '—',
                 'is_active'                    => $active,
                 'status'                       => $active ? lang('Backoffice.status_active') : lang('Backoffice.status_inactive'),
             ];
@@ -74,6 +77,7 @@ class JurisdictionLevelConfigService
         $data = [
             'niveau_juridiction_id'        => (int) $input['niveau_juridiction_id'],
             'niveau_juridiction_parent_id' => (int) $input['niveau_juridiction_parent_id'],
+            'type_plainte_id'               => (int) $input['type_plainte_id'],
             'is_active'                    => true,
         ];
 
@@ -111,6 +115,7 @@ class JurisdictionLevelConfigService
         $data = [
             'niveau_juridiction_id'        => (int) $input['niveau_juridiction_id'],
             'niveau_juridiction_parent_id' => (int) $input['niveau_juridiction_parent_id'],
+            'type_plainte_id'               => (int) $input['type_plainte_id'],
         ];
 
         try {
@@ -164,6 +169,10 @@ class JurisdictionLevelConfigService
         $errors   = [];
         $levelId  = (int) ($input['niveau_juridiction_id'] ?? 0);
         $parentId = (int) ($input['niveau_juridiction_parent_id'] ?? 0);
+        $typeId   = (int) ($input['type_plainte_id'] ?? 0);
+        if ($typeId < 1 || ! (new TypePlainteModel())->find($typeId)) {
+            $errors[] = lang('Backoffice.jlc_err_type');
+        }
 
         if ($levelId < 1) {
             $errors[] = lang('Backoffice.jlc_err_required_level');
@@ -180,7 +189,7 @@ class JurisdictionLevelConfigService
         if ($parentId && ! $this->levels->find($parentId)) {
             $errors[] = lang('Backoffice.jlc_err_parent');
         }
-        if ($levelId && $parentId && $this->configs->relationshipExists($levelId, $parentId, $ignoreId)) {
+        if ($levelId && $parentId && $typeId && $this->configs->relationshipExists($levelId, $parentId, $typeId, $ignoreId)) {
             $errors[] = lang('Backoffice.jlc_err_duplicate');
         }
 

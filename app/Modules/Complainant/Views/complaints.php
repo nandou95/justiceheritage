@@ -24,13 +24,13 @@ $listStats = $listStats ?? [];
 ]) ?>
 
 <section class="jh-portal-panel bo-crud-panel bo-panel">
-    <form class="bo-filters" method="get" action="<?= site_url('portal/complaints') ?>" data-portal-cmp-filters
+    <form class="bo-filters" method="get" action="<?= site_url('portal/complaints') ?>" id="portal-cmp-list-filters" data-portal-cmp-filters
           data-api-communes="<?= esc(site_url('api/communes'), 'attr') ?>"
           data-api-jurisdictions="<?= esc(site_url('portal/api/court-jurisdictions'), 'attr') ?>"
           data-api-statuses="<?= esc(site_url('portal/api/complaint-statuses'), 'attr') ?>">
         <?= view('partials/bo_filters_head', [
             'filters'    => $filters,
-            'filterKeys' => ['province_id', 'commune_id', 'niveau_juridiction_id', 'juridiction_id', 'statut_plainte_id', 'date_depot'],
+            'filterKeys' => ['type_plainte_id', 'province_id', 'commune_id', 'niveau_juridiction_id', 'juridiction_id', 'statut_plainte_id', 'date_depot'],
             'resetUrl'   => site_url('portal/complaints'),
             'lead'       => lang('Portal.list_filters_lead'),
         ]) ?>
@@ -38,6 +38,13 @@ $listStats = $listStats ?? [];
             <div class="bo-filter-group">
                 <p class="bo-filter-group-title"><i class="bi bi-geo-alt" aria-hidden="true"></i> <?= esc(lang('Backoffice.filter_group_location')) ?></p>
                 <div class="bo-filter-fields">
+                    <div class="bo-filter-field">
+                        <label class="form-label" for="cmp_filter_type"><?= esc(lang('Backoffice.cmp_field_type')) ?></label>
+                        <select class="form-select" id="cmp_filter_type" name="type_plainte_id">
+                            <option value=""><?= esc(lang('Backoffice.filter_all')) ?></option>
+                            <?php foreach ($complaintTypes as $opt): ?><option value="<?= esc($opt['id']) ?>" <?= (string) ($filters['type_plainte_id'] ?? '') === (string) $opt['id'] ? 'selected' : '' ?>><?= esc($opt['label']) ?></option><?php endforeach; ?>
+                        </select>
+                    </div>
                     <div class="bo-filter-field">
                         <label class="form-label" for="cmp_filter_province"><?= esc(lang('Backoffice.filter_province')) ?></label>
                         <select class="form-select" id="cmp_filter_province" name="province_id" data-filter="province">
@@ -106,7 +113,7 @@ $listStats = $listStats ?? [];
 
     <div class="bo-table-toolbar">
         <label class="bo-table-search"><i class="bi bi-search"></i>
-            <input type="search" class="form-control" name="q" id="portal-cmp-table-search" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Portal.list_search_placeholder'), 'attr') ?>" autocomplete="off">
+            <input type="search" class="form-control" name="q" id="portal-cmp-table-search" form="portal-cmp-list-filters" value="<?= esc($pager['q'] ?? '') ?>" placeholder="<?= esc(lang('Portal.list_search_placeholder'), 'attr') ?>" autocomplete="off">
         </label>
     </div>
 
@@ -120,6 +127,7 @@ $listStats = $listStats ?? [];
                 <tr>
                     <th><?= esc(lang('Portal.list_ref')) ?></th>
                     <th><?= esc(lang('Portal.list_subject')) ?></th>
+                    <th><?= esc(lang('Backoffice.cmp_field_type')) ?></th>
                     <th><?= esc(lang('Portal.list_col_people')) ?></th>
                     <th><?= esc(lang('Portal.list_col_parcels')) ?></th>
                     <th><?= esc(lang('Portal.list_jurisdiction')) ?></th>
@@ -138,6 +146,7 @@ $listStats = $listStats ?? [];
                         </a>
                     </td>
                     <td><?= esc($row['subject']) ?></td>
+                    <td><?= esc($row['complaint_type']) ?></td>
                     <td><?= (int) $row['people_count'] ?></td>
                     <td><?= (int) $row['parcels_count'] ?></td>
                     <td><?= esc($row['court']) ?></td>
@@ -163,7 +172,6 @@ $listStats = $listStats ?? [];
 <?= $this->endSection() ?>
 
 <?= $this->section('styles') ?>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 <link rel="stylesheet" href="<?= public_asset('assets/css/backoffice.css') ?>">
 <?= $this->endSection() ?>
 

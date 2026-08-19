@@ -9,6 +9,7 @@ use Modules\Appeals\Services\AppealService;
 use Modules\Complainant\Services\CaseOverviewService;
 use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\Complaint\Services\BackofficeComplaintService;
 use Modules\Complaint\Services\ComplaintService;
 use Modules\CourtJurisdiction\Models\CommuneModel;
@@ -35,7 +36,7 @@ class Portal extends BaseController
         $provincial       = $complaintService->listProvincialComplaints($personneId, $widgetPager);
         $regional         = $complaintService->listRegionalComplaints($personneId, $widgetPager);
         $ministry         = $complaintService->listMinistryComplaints($personneId, $widgetPager);
-        $cases            = $this->overview->sampleCases();
+        $cases            = [];
         $byLevel          = [
             'communal'   => [],
             'provincial' => [],
@@ -46,12 +47,17 @@ class Portal extends BaseController
         $statsP = $complaintService->statsForJurisdictionLevel(2, $personneId);
         $statsR = $complaintService->statsForJurisdictionLevel(3, $personneId);
         $statsM = $complaintService->statsForJurisdictionLevel(4, $personneId);
-        $stats  = $this->overview->dashboardStats($cases);
+        $stats  = ['total' => 0, 'communal' => 0, 'provincial' => 0, 'regional' => 0, 'ministry' => 0, 'resolved' => 0, 'pending' => 0];
         $stats['communal']   = $statsC['total'];
         $stats['provincial'] = $statsP['total'];
         $stats['regional']   = $statsR['total'];
         $stats['ministry']   = $statsM['total'];
         $stats['total']      = $stats['communal'] + $stats['provincial'] + $stats['regional'] + $stats['ministry'];
+        $stats['resolved']   = $statsC['resolved'] + $statsP['resolved'] + $statsR['resolved'] + $statsM['resolved'];
+        $stats['pending']    = $statsC['pending'] + $statsC['in_progress']
+            + $statsP['pending'] + $statsP['in_progress']
+            + $statsR['pending'] + $statsR['in_progress']
+            + $statsM['pending'] + $statsM['in_progress'];
 
         return view('Modules\Complainant\Views\dashboard', [
             'title'                => lang('Portal.dash_title'),
@@ -64,7 +70,6 @@ class Portal extends BaseController
             'regionalComplaints'   => $regional['items'],
             'ministryComplaints'   => $ministry['items'],
             'stats'                => $stats,
-            'activity'             => $this->overview->recentActivities($cases),
             'activeCase'           => $cases[0] ?? null,
             'appealCase'           => $cases[1] ?? null,
         ]);
@@ -79,6 +84,7 @@ class Portal extends BaseController
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id'),
             'juridiction_id'        => $this->request->getGet('juridiction_id'),
             'statut_plainte_id'     => $this->request->getGet('statut_plainte_id'),
+            'type_plainte_id'       => $this->request->getGet('type_plainte_id'),
             'date_depot'            => $this->request->getGet('date_depot'),
             'personne_id'           => $personneId,
         ];
@@ -117,6 +123,7 @@ class Portal extends BaseController
                 'commune_id'            => ! empty($filters['commune_id']) ? (int) $filters['commune_id'] : null,
             ]),
             'statuses' => (new StatutPlainteModel())->options($niveauId > 0 ? $niveauId : null, false),
+            'complaintTypes' => (new TypePlainteModel())->options(false),
         ]);
     }
 
@@ -188,6 +195,7 @@ class Portal extends BaseController
                 'province_id'           => old('province_id'),
                 'commune_id'            => old('commune_id'),
                 'juridiction_id'        => old('juridiction_id'),
+                'type_plainte_id'       => old('type_plainte_id'),
                 'complainant_ids'       => old('complainant_ids') ?: [],
                 'defendant_ids'         => old('defendant_ids') ?: [],
                 'witness_ids'           => old('witness_ids') ?: [],
@@ -207,11 +215,13 @@ class Portal extends BaseController
                 'niveau_juridiction_id' => $niveauId ?: null,
                 'province_id'           => $provinceId ?: null,
                 'commune_id'            => $communeId ?: null,
+                'type_plainte_id'        => old('type_plainte_id') ? (int) old('type_plainte_id') : null,
                 'active_only'           => true,
             ]),
             'people'     => $peopleForParties,
             'hasWitness' => false,
             'docTypes'   => $niveauId ? (new TypeDocumentModel())->listByNiveau($niveauId, true) : [],
+            'complaintTypes' => (new TypePlainteModel())->options(true),
         ]);
     }
 
@@ -221,6 +231,7 @@ class Portal extends BaseController
             'niveau_juridiction_id' => $this->request->getGet('niveau_juridiction_id') ? (int) $this->request->getGet('niveau_juridiction_id') : null,
             'province_id'           => $this->request->getGet('province_id') ? (int) $this->request->getGet('province_id') : null,
             'commune_id'            => $this->request->getGet('commune_id') ? (int) $this->request->getGet('commune_id') : null,
+            'type_plainte_id'        => $this->request->getGet('type_plainte_id') ? (int) $this->request->getGet('type_plainte_id') : null,
             'active_only'           => true,
         ]);
 

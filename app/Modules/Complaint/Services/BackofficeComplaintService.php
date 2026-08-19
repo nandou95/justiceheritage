@@ -16,7 +16,9 @@ use Modules\Complaint\Models\PlainteRolePersonneModel;
 use Modules\Complaint\Models\RolePersonneModel;
 use Modules\Complaint\Models\StatutPlainteModel;
 use Modules\Complaint\Models\TypeDocumentModel;
+use Modules\Complaint\Models\TypePlainteModel;
 use Modules\CourtJurisdiction\Models\JuridictionModel;
+use Modules\CourtJurisdiction\Models\ConfigurationJuridictionModel;
 use Modules\CourtJurisdiction\Models\NiveauJuridictionModel;
 use Modules\Notification\Models\NotificationPersonneModel;
 use Modules\People\Models\PersonneModel;
@@ -47,6 +49,8 @@ class BackofficeComplaintService
     private HistoriquePlainteModel $history;
     private AuditLogPersonneModel $personAudit;
     private NotificationPersonneModel $personNotifications;
+    private TypePlainteModel $complaintTypes;
+    private ConfigurationJuridictionModel $courtConfigs;
 
     public function __construct()
     {
@@ -66,6 +70,8 @@ class BackofficeComplaintService
         $this->history     = new HistoriquePlainteModel();
         $this->personAudit = new AuditLogPersonneModel();
         $this->personNotifications = new NotificationPersonneModel();
+        $this->complaintTypes = new TypePlainteModel();
+        $this->courtConfigs = new ConfigurationJuridictionModel();
     }
 
     /**
@@ -81,6 +87,7 @@ class BackofficeComplaintService
                 'niveau_juridiction_id' => ! empty($query['niveau_juridiction_id']) ? (int) $query['niveau_juridiction_id'] : null,
                 'juridiction_id'        => ! empty($query['juridiction_id']) ? (int) $query['juridiction_id'] : null,
                 'statut_plainte_id'     => ! empty($query['statut_plainte_id']) ? (int) $query['statut_plainte_id'] : null,
+                'type_plainte_id'       => ! empty($query['type_plainte_id']) ? (int) $query['type_plainte_id'] : null,
                 'date_depot'            => ! empty($query['date_depot']) ? (string) $query['date_depot'] : null,
                 'personne_id'           => ! empty($query['personne_id']) ? (int) $query['personne_id'] : null,
             ]);
@@ -98,6 +105,7 @@ class BackofficeComplaintService
                 'id'           => (int) $row['plainte_id'],
                 'case_number'  => $row['numero_dossier'] ?? '',
                 'subject'      => $row['objet'] ?? '',
+                'complaint_type' => $row['description_type_plainte'] ?? '—',
                 'people_count' => (int) ($row['people_count'] ?? 0),
                 'parcels_count'=> (int) ($row['parcels_count'] ?? 0),
                 'court'        => trim(($level ? $level . ' / ' : '') . $court, ' /'),
@@ -196,8 +204,9 @@ class BackofficeComplaintService
         }
 
         $niveauId = (int) $input['niveau_juridiction_id'];
+        $typeId   = (int) $input['type_plainte_id'];
         $statusId = self::FILING_STATUS_ID;
-        $stageId  = $this->stageConfig->findNextStageId(self::FILING_STAGE_ID, self::FILING_ACTION_ID);
+        $stageId  = $this->stageConfig->findInitialNextStageId($typeId, self::FILING_ACTION_ID, $niveauId);
 
         if (! $stageId) {
             return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_stage_config')]];
@@ -245,7 +254,7 @@ class BackofficeComplaintService
                 'enregistre_par'         => $effectiveUserId,
                 'est_cree_par_plaigant'  => $fromPortal,
                 'is_recours'             => false,
-                'type_plainte_id'        => 1,
+                'type_plainte_id'        => $typeId,
                 'created_at'             => $now,
                 'updated_at'             => $now,
             ];
@@ -337,8 +346,11 @@ class BackofficeComplaintService
         if (! $existing) {
             return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_not_found')]];
         }
+        if ((int) ($input['type_plainte_id'] ?? 0) !== (int) ($existing['type_plainte_id'] ?? 0)) {
+            return ['ok' => false, 'errors' => [lang('Backoffice.cmp_err_type_immutable')]];
+        }
 
-        $errors = $this->validate($input, $filesByType, false);
+        $errors = $this->validate($input, $filesByType, false, true, true);
         if ($errors) {
             return ['ok' => false, 'errors' => $errors];
         }
@@ -349,6 +361,7 @@ class BackofficeComplaintService
             'description'           => trim((string) $input['description']),
             'niveau_juridiction_id' => $niveauId,
             'juridiction_id'        => (int) $input['juridiction_id'],
+            'type_plainte_id'       => (int) $input['type_plainte_id'],
             'updated_at'            => date('Y-m-d H:i:s'),
         ];
 
@@ -412,7 +425,7 @@ class BackofficeComplaintService
      * @param array<string, list<UploadedFile|null>> $filesByType
      * @return list<string>
      */
-    private function validate(array $input, array $filesByType, bool $requireMandatoryDocs, bool $requireParties = true): array
+    private function validate(array $input, array $filesByType, bool $requireMandatoryDocs, bool $requireParties = true, bool $allowInactiveType = false): array
     {
         $errors = [];
         $requiredLabels = [
@@ -422,6 +435,7 @@ class BackofficeComplaintService
             'province_id'           => lang('Backoffice.cmp_field_province'),
             'commune_id'            => lang('Backoffice.cmp_field_commune'),
             'juridiction_id'        => lang('Backoffice.cmp_field_court'),
+            'type_plainte_id'       => lang('Backoffice.cmp_field_type'),
         ];
         foreach ($requiredLabels as $key => $label) {
             if (trim((string) ($input[$key] ?? '')) === '') {
@@ -439,6 +453,20 @@ class BackofficeComplaintService
         }
         if ($courtId && ! $this->courts->find($courtId)) {
             $errors[] = lang('Backoffice.cmp_err_court');
+        }
+        $typeId = (int) ($input['type_plainte_id'] ?? 0);
+        $type = $typeId > 0 ? $this->complaintTypes->find($typeId) : null;
+        if (! $type || (! $allowInactiveType && ! db_bool($type['is_active'] ?? false))) {
+            $errors[] = lang('Backoffice.cmp_err_type');
+        } elseif ($courtId > 0 && ! $allowInactiveType) {
+            $configured = $this->courtConfigs->builder()
+                ->where('juridiction_id', $courtId)
+                ->where('type_plainte_id', $typeId)
+                ->where('(is_active IS NULL OR is_active = TRUE)', null, false)
+                ->countAllResults() > 0;
+            if (! $configured) {
+                $errors[] = lang('Backoffice.cmp_err_type_court');
+            }
         }
 
         if ($requireParties) {

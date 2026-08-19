@@ -14,6 +14,7 @@ class ConfigurationJuridictionModel extends Model
         'juridiction_id',
         'juridiction_parent_id',
         'is_active',
+        'type_plainte_id',
     ];
 
     /**
@@ -33,6 +34,8 @@ class ConfigurationJuridictionModel extends Model
                 cj.juridiction_id,
                 cj.juridiction_parent_id,
                 cj.is_active,
+                cj.type_plainte_id,
+                tp.description_type_plainte,
                 j.code_juridiction,
                 j.nom_juridiction,
                 j.province_id,
@@ -54,6 +57,7 @@ class ConfigurationJuridictionModel extends Model
                 ON jp.juridiction_id = cj.juridiction_parent_id
             LEFT JOIN juridiction.niveau_juridiction AS njp
                 ON njp.niveau_juridiction_id = jp.niveau_juridiction_id
+            LEFT JOIN plainte.type_plainte AS tp ON tp.type_plainte_id = cj.type_plainte_id
             WHERE 1 = 1
         SQL;
 
@@ -76,17 +80,22 @@ class ConfigurationJuridictionModel extends Model
                 ? ' AND cj.is_active = TRUE'
                 : ' AND cj.is_active = FALSE';
         }
+        if (! empty($filters['type_plainte_id'])) {
+            $sql .= ' AND cj.type_plainte_id = ?';
+            $params[] = (int) $filters['type_plainte_id'];
+        }
 
         $sql .= ' ORDER BY j.nom_juridiction ASC';
 
         return $this->db->query($sql, $params)->getResultArray();
     }
 
-    public function relationshipExists(int $juridictionId, int $parentId, ?int $ignoreId = null): bool
+    public function relationshipExists(int $juridictionId, int $parentId, int $typePlainteId, ?int $ignoreId = null): bool
     {
         $builder = $this->builder()
             ->where('juridiction_id', $juridictionId)
             ->where('juridiction_parent_id', $parentId);
+        $builder->where('type_plainte_id', $typePlainteId);
 
         if ($ignoreId) {
             $builder->where('configuration_juridiction_id !=', $ignoreId);
