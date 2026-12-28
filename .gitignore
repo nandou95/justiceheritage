@@ -2,8 +2,9 @@
 /.gitignore~
 /.gitlab-ci.yml
 /composer.lock
+/system
 /vendor
-/writable/uploads/cni/*
-!/writable/uploads/cni/.gitkeep
+/writable/cache/*
+/writable/debugbar/*
 /writable/logs/*
-!/writable/logs/index.html
+#/writable/uploads/*
